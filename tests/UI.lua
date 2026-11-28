@@ -420,12 +420,12 @@ R.selected = fire; R:RefreshUI()
 local layer = R.UI.layerRows[1]
 assert(layer and layer:IsShown(), "a layer row to check")
 do
-    assert(layer.preview.padSkip and layer.toggle.padSkip and layer.delay.padEngage, "layer row: Play, On out of the ring; Delay engaged")
+    assert(layer.preview.padSkip and layer.toggle.padSkip and layer.delayPad.padEngage, "layer row: Play, On out of the ring; Delay engaged")
     local cfg = R:GetConfig(layer.card, layer.rank)[layer.moment][layer.layerIndex]
     local d = cfg.delay
-    layer.delay.padNudge(1)
+    layer.delayPad.padNudge(1)
     assert(cfg.delay == math.min(30000, d + 10) and layer.delay:GetText() == tostring(cfg.delay), "Delay +10 ms")
-    layer.delay.padNudge(-1)
+    layer.delayPad.padNudge(-1)
     assert(cfg.delay == d, "Delay -10 ms")
     local on = cfg.enabled ~= false
     layer.padSwitch()

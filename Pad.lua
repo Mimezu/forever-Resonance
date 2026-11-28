@@ -188,8 +188,13 @@ function UI:LayerRow(index)
         row.preview.padSkip, row.toggle.padSkip = true, true
         row.padX = function() row.preview:Click() end
         row.padSwitch = function() row.toggle:Click() end
-        row.delay.padEngage = true
-        row.delay.padNudge = function(dir)
+        -- (Delay: edit boxes are never in the ring, so a plain frame over it,
+        -- not mouse-enabled, is the value stop)
+        local stop = CreateFrame("Frame", nil, row)
+        stop:SetAllPoints(row.delay)
+        row.delayPad = stop
+        stop.padEngage = true
+        stop.padNudge = function(dir)
             local layer = R:GetConfig(row.card, row.rank, true)[row.moment][row.layerIndex]
             if not layer then return end
             layer.delay = Pad.StepDelay(layer.delay, dir)
