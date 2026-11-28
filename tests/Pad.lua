@@ -1,0 +1,43 @@
+-- Run from client root: lua5.1 Interface/AddOns/Resonance/tests/Pad.lua
+-- The pad's pure steps (Pad.lua): delay, the action list's order, menu pages.
+local root = "Interface/AddOns/Resonance/"
+local R = { UI = {} }
+assert(loadfile(root .. "Model.lua"))("Resonance", R)
+assert(loadfile(root .. "Pad.lua"))("Resonance", R)
+local P = R.Pad
+local checked = 0
+local function check(value, message) checked = checked + 1; assert(value, message) end
+
+-- Delay: 10 ms a press, within 0..30000
+check(P.StepDelay(0, 1) == 10 and P.StepDelay(350, -1) == 340, "delay steps 10 ms")
+check(P.StepDelay(0, -1) == 0 and P.StepDelay(5, -1) == 0, "delay stops at 0")
+check(P.StepDelay(30000, 1) == 30000 and P.StepDelay(29995, 1) == 30000, "delay stops at 30000")
+check(P.StepDelay(nil, 1) == 10, "an empty delay counts as 0")
+
+-- The list's order: sections in order, then cards; the search applied
+local a = { name = "Fireball", section = "Fire" }
+local b = { name = "Blink", section = "Arcane" }
+local c = { name = "Flamestrike", section = "Fire" }
+local profile = { sections = { "Arcane", "Fire" }, cards = { a, b, c } }
+local cards = P.VisibleCards(profile, "")
+check(#cards == 3 and cards[1] == b and cards[2] == a and cards[3] == c, "sections first, then card order")
+cards = P.VisibleCards(profile, "FIRE")
+check(#cards == 2 and cards[1] == a and cards[2] == c, "search matches the section, any case")
+cards = P.VisibleCards(profile, "blink")
+check(#cards == 1 and cards[1] == b, "search matches the name")
+local all = P.VisibleCards(profile, "")
+check(P.StepCard(all, a, 1) == c and P.StepCard(all, a, -1) == b, "next / previous action")
+check(P.StepCard(all, c, 1) == nil and P.StepCard(all, b, -1) == nil, "the ends stop")
+check(P.StepCard(all, nil, 1) == b and P.StepCard(all, nil, -1) == c, "none selected: first / last")
+check(P.StepCard(P.VisibleCards(profile, "fire"), b, 1) == a, "a hidden selection starts at the first shown")
+check(P.StepCard({}, nil, 1) == nil, "an empty list has none")
+
+-- Menu pages of 9 rows
+check(P.MenuOffset(0, 1, 20) == 9 and P.MenuOffset(9, 1, 20) == 11, "page down, the last page full")
+check(P.MenuOffset(11, 1, 20) == nil, "the last page stays")
+check(P.MenuOffset(11, -1, 20) == 2 and P.MenuOffset(2, -1, 20) == 0, "page up to the top")
+check(P.MenuOffset(0, -1, 20) == nil and P.MenuOffset(0, 1, 5) == nil, "the top, a short list: no move")
+
+-- Without MimezuPad the file stops after the pure part
+check(R.UI.Menu == nil, "no library: no wrappers")
+print("Pad tests passed: " .. checked)

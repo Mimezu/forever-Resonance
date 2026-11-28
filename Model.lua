@@ -1,6 +1,6 @@
 local _, R = ...
 _G.ResonanceForever = R
-R.VERSION = "2.2.0-forever.15"
+R.VERSION = "2.3.0-forever.16"
 R.Moments = { "cast", "casting", "channel" }
 R.MomentLabels = { cast = "Cast", casting = "Casting", channel = "Channeling" }
 
@@ -9,6 +9,11 @@ function R.Copy(value)
     local copy = {}
     for k, v in pairs(value) do copy[k] = R.Copy(v) end
     return copy
+end
+
+-- The action list's search: name or section (query already lower case)
+function R.CardMatches(card, query)
+    return query == "" or (card.name .. " " .. card.section):lower():find(query, 1, true) ~= nil
 end
 
 function R.EmptyConfig()

@@ -40,6 +40,7 @@ function R:BindToggleKey(key)
 end
 
 local keycaps, capture = {}, nil
+function R:CapturingKey() return capture ~= nil end
 function R:RefreshKeys()
     for button in pairs(keycaps) do
         button:SetText(capture == button and "Press a key…" or self:ToggleKeyText())

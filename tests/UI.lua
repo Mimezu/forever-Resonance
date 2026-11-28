@@ -133,7 +133,21 @@ Settings = {
     RegisterCanvasLayoutCategory = function(panel, name) return { panel = panel, name = name } end,
     RegisterAddOnCategory = function(category) registeredCategory = category end,
 }
-for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "Theme", "UI", "Options", "Core" }) do
+-- MimezuPad stand-in: records what each window attaches with (Pad.lua's wiring).
+function Methods:Click(...) if self.scripts.OnClick then self.scripts.OnClick(self, ...) end end
+local pads = {}
+MimezuPad = {
+    Within = function(f, root) while f do if f == root then return true end; f = f.parent end; return false end,
+    Attach = function(window, opts)
+        local pad = { window = window, opts = opts, refreshed = 0 }
+        function pad:Rescope(control) self.rescoped = control or true end
+        function pad:Refresh() self.refreshed = self.refreshed + 1 end
+        pads[#pads + 1] = pad
+        return pad
+    end,
+}
+local function padOf(window) for _, p in ipairs(pads) do if p.window == window then return p end end end
+for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "Theme", "UI", "Options", "Pad", "Core" }) do
     assert(loadfile(root .. file .. ".lua"))("Resonance", R)
 end
 R.EventFrame.scripts.OnEvent(nil, "ADDON_LOADED", "Resonance")
@@ -383,5 +397,73 @@ assert(R.UI.main:IsShown() and R.UI.settings:IsShown(), "/res settings")
 R.UI:OpenSets()
 assert(not R.UI.settings:IsShown(), "one dialog at a time")
 R.UI.sets:Hide()
+-- The pad: every window attached, rows marked, L2 / R2 and the menu
+R:OpenUI()
+local mainPad = padOf(R.UI.main)
+assert(mainPad and mainPad.opts.footer[1] == R.UI.main, "the editor has the pad, its legend in the footer")
+assert(mainPad.opts.words().PAD3 == "Play" and mainPad.opts.words().PADTRIGGERS == "Actions", "Play and Actions")
+local fire = R.Profile.cards[1]
+R:AddAction({ kind = "spell", spellID = 200, name = "Blink", ranked = false, mode = "instant", icon = 1 })
+R.selected = fire; R:RefreshUI()
+local cardsShown = R.Pad.VisibleCards(R.Profile, "")
+assert(#cardsShown >= 2 and mainPad.opts.hasGroups(nil), "two actions: L2 / R2 step them")
+local before = R.selected
+mainPad.opts.groups(1, nil)
+assert(R.selected == (R.Pad.StepCard(cardsShown, before, 1) or before), "R2: the next action")
+assert(mainPad.opts.first() and mainPad.opts.first().card == R.selected, "the focus starts on the selected action")
+for _, heading in ipairs(R.UI.sectionRows) do assert(heading.padSkip, "section headings are out of the ring") end
+local actionRow = R.UI.actionRows[1]
+local wasOn = actionRow.card.enabled
+actionRow.padSwitch()
+assert(actionRow.card.enabled ~= wasOn, "R3: the action on / off"); actionRow.padSwitch()
+R.selected = fire; R:RefreshUI()
+local layer = R.UI.layerRows[1]
+assert(layer and layer:IsShown(), "a layer row to check")
+do
+    assert(layer.preview.padSkip and layer.toggle.padSkip and layer.delay.padEngage, "layer row: Play, On out of the ring; Delay engaged")
+    local cfg = R:GetConfig(layer.card, layer.rank)[layer.moment][layer.layerIndex]
+    local d = cfg.delay
+    layer.delay.padNudge(1)
+    assert(cfg.delay == math.min(30000, d + 10) and layer.delay:GetText() == tostring(cfg.delay), "Delay +10 ms")
+    layer.delay.padNudge(-1)
+    assert(cfg.delay == d, "Delay -10 ms")
+    local on = cfg.enabled ~= false
+    layer.padSwitch()
+    assert((R:GetConfig(layer.card, layer.rank)[layer.moment][layer.layerIndex].enabled ~= false) ~= on, "R3: the layer on / off")
+    layer.padSwitch()
+end
+-- The menu: opens on the current choice, L2 / R2 page it
+R.UI.mode:Click()
+assert(R.UI.menu:IsShown() and mainPad.opts.popup() == R.UI.menu, "the menu is the popup")
+assert(mainPad.rescoped, "the menu takes the focus")
+assert(mainPad.opts.words().PADTRIGGERS == "Pages", "Pages in a menu")
+assert(mainPad.opts.hasGroups(R.UI.menu) == false, "a short menu has no pages")
+R.UI.menu:Hide()
+R.UI:OpenLibrary()
+local libPad = padOf(R.UI.library)
+assert(libPad and libPad.opts.words().PADTRIGGERS == "Pages", "the library has the pad")
+assert(R.UI.soundRows[1].padX and R.UI.soundRows[1].padSwitch, "sound rows: Play, Favorite")
+local key = R.UI.soundRows[1].sound.key
+local fav = R.DB.favorites[key]
+R.UI.soundRows[1].padSwitch()
+assert(R.DB.favorites[key] ~= fav, "R3: favorite"); R.UI.soundRows[1].padSwitch()
+R.UI.libraryPage = 0; R.UI:RefreshLibrary()
+assert(libPad.opts.hasGroups(nil), "many sounds: pages")
+libPad.opts.groups(1, nil)
+assert(R.UI.libraryPage == 1, "R2: the next page")
+libPad.opts.groups(-1, nil)
+assert(R.UI.libraryPage == 0, "L2: back")
+R.UI.library:Hide()
+R.UI:OpenSets()
+assert(padOf(R.UI.sets), "Sound sets has the pad")
+R.UI:OpenSettings()
+local setPad = padOf(R.UI.settings)
+assert(setPad and setPad.opts.busy() == false, "Settings has the pad")
+click(R.UI.keycap)
+assert(setPad.opts.busy() == true, "a capturing keycap passes every press on")
+R.UI.keycap.scripts.OnKeyDown(R.UI.keycap, "ESCAPE")
+R.UI.keycap.padY()
+assert(GetBindingKey(R.TOGGLE_BINDING) == nil, "Y clears the key")
+R.UI.settings:Hide()
 print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page")
 print("Library entries: " .. #R.Library)

@@ -398,6 +398,16 @@ function UI:LayerRow(index)
     return row
 end
 
+function UI:PlayMoment(card, rank, moment)
+    R:StopPreview()
+    R.previewGroup = R:PlayLayers(R:GetConfig(card, rank)[moment])
+end
+
+function UI:ToggleCard(card)
+    card.enabled = not card.enabled
+    R:StopAll(); R:RefreshUI()
+end
+
 function UI:MomentCard(moment)
     local header = self.momentHeaders[moment]
     if header then return header end
@@ -420,10 +430,7 @@ function UI:MomentCard(moment)
     end)
     add:ClearAllPoints()
     add:SetPoint("TOPRIGHT", -14, -12)
-    header.play = button(header, "Play layers", 0, -12, 100, function()
-        R:StopPreview()
-        R.previewGroup = R:PlayLayers(R:GetConfig(R.selected, R.selectedRank)[moment])
-    end)
+    header.play = button(header, "Play layers", 0, -12, 100, function() UI:PlayMoment(R.selected, R.selectedRank, moment) end)
     header.play:ClearAllPoints()
     header.play:SetPoint("RIGHT", add, "LEFT", -6, 0)
     self.momentHeaders[moment] = header
@@ -527,10 +534,7 @@ function UI:CreateMain()
     text(self.empty, "Changes save automatically.", 0, -86, 560, "GameFontDisableSmall")
     self.title = text(self.editor, "", PAD, -18, 540, "GameFontNormalLarge")
     singleLine(self.title)
-    self.cardEnable = button(self.editor, "", right - 116, -14, 116, function()
-        R.selected.enabled = not R.selected.enabled
-        R:StopAll(); R:RefreshUI()
-    end)
+    self.cardEnable = button(self.editor, "", right - 116, -14, 116, function() UI:ToggleCard(R.selected) end)
     tooltip(self.cardEnable, "Turn this action's sounds on or off.")
     self.metadata = text(self.editor, "", PAD, -46, EDITOR_W - 2 * PAD, "GameFontDisableSmall")
     -- Two rows of three columns: 210 | 262 | rest, 8px apart.
@@ -649,7 +653,7 @@ function R:RefreshUI()
         heading:Show()
         y = y + SECTION_STEP
         for _, card in ipairs(self.Profile.cards) do
-            if card.section == section and (query == "" or (card.name .. " " .. section):lower():find(query, 1, true)) then
+            if card.section == section and R.CardMatches(card, query) then
                 rowIndex = rowIndex + 1
                 local row = UI:ActionRow(rowIndex)
                 local selected = card == self.selected

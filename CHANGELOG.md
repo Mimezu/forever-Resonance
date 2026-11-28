@@ -1,3 +1,7 @@
+# 2.3.0-forever.16
+
+- Gamepad: every window works with the pad (MimezuPad, the same in all of Mimezu's addons). D-pad moves, A picks, B backs out, X plays, R3 turns an action, a layer or a favorite on / off, L2 / R2 step the actions (editor) or pages (library, menus). See docs/PAD.md.
+
 # 2.2.0-forever.15
 
 - Sound library: **Added by you** category for your own sounds.

@@ -1,0 +1,276 @@
+local _, R = ...
+-- The pad in Resonance's windows (docs/PAD.md): MimezuPad does the ring, the
+-- legend and the presses; this file only marks rows and gives each window its
+-- L2 / R2, words and footer. Nothing here changes what the mouse does.
+local Pad = {}
+R.Pad = Pad
+local UI = R.UI
+
+---------------------------------------------------------------------------
+-- Pure steps (tests/Pad.lua)
+---------------------------------------------------------------------------
+Pad.DELAY_STEP, Pad.DELAY_MAX, Pad.MENU_ROWS = 10, 30000, 9
+
+function Pad.StepDelay(value, dir)
+    return math.max(0, math.min(Pad.DELAY_MAX, (tonumber(value) or 0) + dir * Pad.DELAY_STEP))
+end
+
+-- The action list's order on screen: sections in order, the search applied
+-- (as R:RefreshUI lists them)
+function Pad.VisibleCards(profile, query)
+    query = (query or ""):lower()
+    local out = {}
+    for _, section in ipairs(profile.sections) do
+        for _, card in ipairs(profile.cards) do
+            if card.section == section and R.CardMatches(card, query) then
+                out[#out + 1] = card
+            end
+        end
+    end
+    return out
+end
+
+-- The next card that way, or nil at the ends (none selected: the first / last)
+function Pad.StepCard(cards, current, dir)
+    if #cards == 0 then return nil end
+    for i, card in ipairs(cards) do
+        if card == current then return cards[i + dir] end
+    end
+    return dir > 0 and cards[1] or cards[#cards]
+end
+
+-- The menu's first row one page that way; nil when it can't move
+function Pad.MenuOffset(offset, dir, count, rows)
+    rows = rows or Pad.MENU_ROWS
+    local last = math.max(0, count - rows)
+    local to = math.max(0, math.min(last, offset + dir * rows))
+    if to == offset then return nil end
+    return to
+end
+
+local lib = _G.MimezuPad
+if not (type(lib) == "table" and type(lib.Attach) == "function") then return end
+
+---------------------------------------------------------------------------
+-- The menu (UI:Menu): a popup on whichever window opened it
+---------------------------------------------------------------------------
+local function OpenMenu()
+    local m = UI.menu
+    return m and m:IsShown() and m or nil
+end
+-- dir nil: whether it has more than one page
+local function MenuRows(dir, popup)
+    local m = popup == UI.menu and popup or nil
+    if not m then return false end
+    if dir == nil then return #m.entries > Pad.MENU_ROWS end
+    local to = Pad.MenuOffset(m.offset, dir, #m.entries)
+    if to then m.offset = to; m:Refresh() end
+    return true
+end
+-- The d-pad past its top / bottom row scrolls it a row, as the wheel does
+local function MenuEdge(dir)
+    local m = OpenMenu()
+    if not m or (dir ~= "up" and dir ~= "down") then return false end
+    local to = math.max(0, math.min(math.max(0, #m.entries - Pad.MENU_ROWS), m.offset + (dir == "down" and 1 or -1)))
+    if to ~= m.offset then m.offset = to; m:Refresh() end
+    return true
+end
+-- (it opens on the current choice)
+local function MenuCurrent()
+    local m = OpenMenu()
+    if not (m and m.current ~= nil) then return nil end
+    for _, row in ipairs(m.rows) do
+        local entry = m.entries[m.offset + row.index]
+        if entry and entry.value == m.current then return row end
+    end
+end
+
+local pads = {}
+-- (the legend's top left, level with a status line anchored on the window)
+local function Footer(line, dy)
+    local _, _, _, x, y = line:GetPoint()
+    return { line:GetParent(), "TOPLEFT", x or 0, (y or 0) + dy }
+end
+-- The legend takes a status line's place while the pad is in use
+local function Hides(line) return function(on) line:SetAlpha(on and 0 or 1) end end
+
+-- Every window: the menu is its popup, L2 / R2 page it ("Pages"), it opens
+-- on the current choice. groups(dir, popup) / hasGroups(popup): the window's own.
+local function Attach(window, opts)
+    local groups, hasGroups, first, words = opts.groups, opts.hasGroups, opts.first, opts.words or {}
+    opts.popup, opts.edge = OpenMenu, MenuEdge
+    opts.groups = function(dir, popup)
+        if popup then return MenuRows(dir, popup) end
+        if groups then return groups(dir) end
+        return false
+    end
+    opts.hasGroups = function(popup)
+        if popup then return MenuRows(nil, popup) and true or false end
+        return hasGroups and hasGroups() and true or false
+    end
+    opts.first = function() return MenuCurrent() or (first and first()) end
+    opts.words = function()
+        local out = { PAD3 = "Play" }
+        for k, v in pairs(words) do out[k] = v end
+        if OpenMenu() then out.PADTRIGGERS = "Pages" end
+        return out
+    end
+    local pad = lib.Attach(window, opts)
+    pads[window] = pad
+    return pad
+end
+
+-- The pad of the window a control sits in
+local function PadOf(control)
+    for window, pad in pairs(pads) do
+        if window:IsShown() and lib.Within(control, window) then return pad end
+    end
+end
+
+local wrapMenu = UI.Menu
+function UI:Menu(anchor, ...)
+    wrapMenu(self, anchor, ...)
+    local pad = PadOf(anchor)
+    if pad then pad:Rescope(MenuCurrent()) end
+end
+
+---------------------------------------------------------------------------
+-- The editor
+---------------------------------------------------------------------------
+local function SelectedRow()
+    for _, row in ipairs(UI.actionRows or {}) do
+        if row:IsShown() and row.card == R.selected then return row end
+    end
+end
+
+local function StepAction(dir)
+    local cards = Pad.VisibleCards(R.Profile, UI.search:GetText())
+    if dir == nil then return #cards > 1 end
+    local card = Pad.StepCard(cards, R.selected, dir)
+    if card then
+        R.selected, R.selectedRank = card, nil
+        UI.editorScroll:SetVerticalScroll(0)
+        R:RefreshUI()
+    end
+    return true
+end
+
+local wrapMain = UI.CreateMain
+function UI:CreateMain()
+    wrapMain(self)
+    Attach(self.main, {
+        groups = StepAction,
+        hasGroups = function() return StepAction(nil) end,
+        first = SelectedRow,
+        words = { PADTRIGGERS = "Actions" },
+        footer = Footer(self.status, 9),
+        onActive = Hides(self.status),
+    })
+end
+
+local wrapActionRow = UI.ActionRow
+function UI:ActionRow(index)
+    local fresh = not (self.actionRows and self.actionRows[index])
+    local row = wrapActionRow(self, index)
+    if fresh then
+        row.padX = function() UI:PlayMoment(row.card, nil, "cast") end
+        row.padSwitch = function() UI:ToggleCard(row.card) end
+    end
+    return row
+end
+
+local wrapLayerRow = UI.LayerRow
+function UI:LayerRow(index)
+    local fresh = not (self.layerRows and self.layerRows[index])
+    local row = wrapLayerRow(self, index)
+    if fresh then
+        -- (X and R3 do Play and On from anywhere on the row)
+        row.preview.padSkip, row.toggle.padSkip = true, true
+        row.padX = function() row.preview:Click() end
+        row.padSwitch = function() row.toggle:Click() end
+        row.delay.padEngage = true
+        row.delay.padNudge = function(dir)
+            local layer = R:GetConfig(row.card, row.rank, true)[row.moment][row.layerIndex]
+            if not layer then return end
+            layer.delay = Pad.StepDelay(layer.delay, dir)
+            row.delay:SetText(tostring(layer.delay))
+        end
+    end
+    return row
+end
+
+local wrapMomentCard = UI.MomentCard
+function UI:MomentCard(moment)
+    local fresh = not self.momentHeaders[moment]
+    local header = wrapMomentCard(self, moment)
+    if fresh then header.padX = function() if header.play:IsEnabled() then header.play:Click() end end end
+    return header
+end
+
+-- (section headings have no click)
+local wrapRefresh = R.RefreshUI
+function R:RefreshUI(...)
+    wrapRefresh(self, ...)
+    for _, heading in ipairs(UI.sectionRows or {}) do heading.padSkip = true end
+    local pad = UI.main and pads[UI.main]
+    if pad then pad:Refresh() end
+end
+
+---------------------------------------------------------------------------
+-- The sound library: L2 / R2 page it, X plays, R3 favorites
+---------------------------------------------------------------------------
+local function StepPage(dir)
+    if dir == nil then return UI.previousPage:IsEnabled() or UI.nextPage:IsEnabled() end
+    local b = dir < 0 and UI.previousPage or UI.nextPage
+    if b:IsEnabled() then b:Click() end
+    return true
+end
+
+local wrapLibrary = UI.CreateLibrary
+function UI:CreateLibrary()
+    wrapLibrary(self)
+    for _, row in ipairs(self.soundRows) do
+        row.padX = function() row.preview:Click() end
+        row.padSwitch = function() row.star:Click() end
+    end
+    Attach(self.library, {
+        groups = StepPage,
+        hasGroups = function() return StepPage(nil) end,
+        words = { PADTRIGGERS = "Pages" },
+        footer = Footer(self.libraryStatus, 3),
+        onActive = Hides(self.libraryStatus),
+    })
+end
+
+-- When the library is open, a refresh may show or hide rows: the legend again
+local wrapRefreshLibrary = UI.RefreshLibrary
+function UI:RefreshLibrary(...)
+    wrapRefreshLibrary(self, ...)
+    local pad = self.library and pads[self.library]
+    if pad then pad:Refresh() end
+end
+
+---------------------------------------------------------------------------
+-- Sound sets and Settings: made on first open
+---------------------------------------------------------------------------
+local wrapSets = UI.OpenSets
+function UI:OpenSets()
+    wrapSets(self)
+    if not pads[self.sets] then
+        Attach(self.sets, { footer = { self.sets, "BOTTOMLEFT", 28, 14 } })
+    end
+end
+
+local wrapSettings = UI.OpenSettings
+function UI:OpenSettings()
+    wrapSettings(self)
+    if not pads[self.settings] then
+        local keycap = self.keycap
+        -- Y: the keycap's right-click (clear the key)
+        keycap.padY = function() keycap:GetScript("OnClick")(keycap, "RightButton") end
+        Attach(self.settings, {
+            busy = function() return R:CapturingKey() end,
+            footer = { self.settings, "BOTTOMLEFT", 28, 14 },
+        })
+    end
+end
