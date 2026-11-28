@@ -135,12 +135,13 @@ Settings = {
 }
 -- MimezuPad stand-in: records what each window attaches with (Pad.lua's wiring).
 function Methods:Click(...) if self.scripts.OnClick then self.scripts.OnClick(self, ...) end end
+function Methods:IsVisible() return self:IsShown() end
 local pads = {}
 MimezuPad = {
     Within = function(f, root) while f do if f == root then return true end; f = f.parent end; return false end,
     Attach = function(window, opts)
-        local pad = { window = window, opts = opts, refreshed = 0 }
-        function pad:Rescope(control) self.rescoped = control or true end
+        local pad = { window = window, opts = opts, refreshed = 0, awake = true }
+        function pad:Rescope(control) self.rescoped = control or true; self.focus = control end
         function pad:Refresh() self.refreshed = self.refreshed + 1 end
         pads[#pads + 1] = pad
         return pad
@@ -432,15 +433,39 @@ do
     assert((R:GetConfig(layer.card, layer.rank)[layer.moment][layer.layerIndex].enabled ~= false) ~= on, "R3: the layer on / off")
     layer.padSwitch()
 end
--- The menu: opens on the current choice, L2 / R2 page it
+-- The menu: opens on the current choice, L2 / R2 page it, closed: back to its opener
+mainPad.focus = R.UI.mode
 R.UI.mode:Click()
 assert(R.UI.menu:IsShown() and mainPad.opts.popup() == R.UI.menu, "the menu is the popup")
-assert(mainPad.rescoped, "the menu takes the focus")
+assert(mainPad.rescoped and mainPad.focus and mainPad.focus.parent == R.UI.menu, "the menu takes the focus, on its current choice")
 assert(mainPad.opts.words().PADTRIGGERS == "Pages", "Pages in a menu")
 assert(mainPad.opts.hasGroups(R.UI.menu) == false, "a short menu has no pages")
 R.UI.menu:Hide()
+assert(mainPad.focus == R.UI.mode, "closed: the focus back on Mode")
+-- In a fight the wrappers do only the UI's own work
+InCombatLockdown = function() return true end
+mainPad.rescoped, mainPad.refreshed = nil, 0
+R.UI.mode:Click(); R:RefreshUI()
+assert(R.UI.menu:IsShown() and not mainPad.rescoped and mainPad.refreshed == 0, "in combat: no pad calls")
+R.UI.menu:Hide()
+InCombatLockdown = function() return false end
+-- Tooltips: the focused control's own, or its row's
+local tipped
+GameTooltip.Show = function() tipped = true end
+R.UI.main.padTip(R.UI.enable, true)
+assert(tipped, "padTip shows the control's tooltip"); tipped = nil
+R.UI.main.padTip(layer.delayPad, true)
+assert(tipped, "Delay shows the edit box's tooltip"); tipped = nil
 R.UI:OpenLibrary()
 local libPad = padOf(R.UI.library)
+R.UI.library.padTip(R.UI.soundRows[1].preview, true)
+assert(tipped, "a sound row's Play shows the row's tooltip"); tipped = nil
+-- The library is the editor's child: its menu belongs to the library
+libPad.focus = R.UI.categoryButton
+R.UI.categoryButton:Click()
+assert(libPad.focus and libPad.focus.parent == R.UI.menu and mainPad.focus == R.UI.mode, "the innermost window takes the menu")
+R.UI.menu:Hide()
+assert(libPad.focus == R.UI.categoryButton, "closed: back on the category button")
 assert(libPad and libPad.opts.words().PADTRIGGERS == "Pages", "the library has the pad")
 assert(R.UI.soundRows[1].padX and R.UI.soundRows[1].padSwitch, "sound rows: Play, Favorite")
 local key = R.UI.soundRows[1].sound.key

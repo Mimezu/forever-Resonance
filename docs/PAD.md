@@ -20,7 +20,9 @@ No window has tabs: L1 / R1 pass on. X is **Play** everywhere. Mouse behaviour s
 - **Sound library.** The rows are fixed and paged (no scroll frame), so L2 / R2 work like Previous / Next and the mouse wheel. A on Choose picks the sound and closes the window, as now. Edit stays an A button.
 - **Settings.** While the keycap is capturing a key, `busy` returns true and every press passes on. Y does what a right-click does: it clears the key.
 - **Edit boxes** (search boxes, section name, set name, sound ID, name, share text) are out of the ring (library rule): typing needs a keyboard.
-- **Menus** (`UI.menu`) are each window's popup: they open on the current choice, L2 / R2 page them, the d-pad past the top / bottom row scrolls one row.
+- **Menus** (`UI.menu`) are each window's popup: they open on the current choice, L2 / R2 page them, the d-pad past the top / bottom row scrolls one row. Closed, the focus goes back to the button that opened it (in the innermost window: the dialogs are the Editor's children).
+- **Tooltips** (`padTip`): the focused control shows the mouse's tooltip, its own or its row's (a sound row); Delay shows its edit box's.
+- **In a fight** the wrappers do only the UI's own work.
 
 ## What the pad can't do (unchanged, mouse only)
 

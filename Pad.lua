@@ -86,6 +86,25 @@ local function MenuCurrent()
 end
 
 local pads = {}
+local function Fighting() return InCombatLockdown and InCombatLockdown() end
+
+-- The tooltip the mouse would show: the focused control's own OnEnter, or the
+-- nearest frame above it that has one (a sound row's), or its padTipFrame (Delay)
+local function TipFrame(control, window)
+    local f = rawget(control, "padTipFrame") or control
+    while f do
+        if f:GetScript("OnEnter") then return f end
+        if f == window then return nil end
+        f = f:GetParent()
+    end
+end
+local function Tip(window)
+    return function(control, shown)
+        local f = control and TipFrame(control, window)
+        local script = f and f:GetScript(shown and "OnEnter" or "OnLeave")
+        if script then script(f) end
+    end
+end
 -- (the legend's top left, level with a status line anchored on the window)
 local function Footer(line, dy)
     local _, _, _, x, y = line:GetPoint()
@@ -115,23 +134,49 @@ local function Attach(window, opts)
         if OpenMenu() then out.PADTRIGGERS = "Pages" end
         return out
     end
+    window.padTip = Tip(window)
     local pad = lib.Attach(window, opts)
     pads[window] = pad
     return pad
 end
 
--- The pad of the window a control sits in
+-- The pad of the innermost window a control sits in (the dialogs are the
+-- editor's children)
+local function Depth(f)
+    local n = 0
+    while f do n = n + 1; f = f:GetParent() end
+    return n
+end
 local function PadOf(control)
+    local best, depth
     for window, pad in pairs(pads) do
-        if window:IsShown() and lib.Within(control, window) then return pad end
+        if window:IsShown() and lib.Within(control, window) and (not depth or Depth(window) > depth) then
+            best, depth = pad, Depth(window)
+        end
     end
+    return best
 end
 
+-- The menu takes the focus on its current choice; closed, the focus goes back
+-- to the control that opened it
+local menuPad, menuOpener
 local wrapMenu = UI.Menu
 function UI:Menu(anchor, ...)
-    wrapMenu(self, anchor, ...)
+    if Fighting() then return wrapMenu(self, anchor, ...) end
     local pad = PadOf(anchor)
-    if pad then pad:Rescope(MenuCurrent()) end
+    local opener = pad and pad.focus
+    wrapMenu(self, anchor, ...)
+    if not (pad and pad.awake) then menuPad = nil; return end
+    menuPad, menuOpener = pad, opener
+    if not self.menu.padHooked then
+        self.menu.padHooked = true
+        self.menu:HookScript("OnHide", function()
+            local p, o = menuPad, menuOpener
+            menuPad, menuOpener = nil, nil
+            if p and p.awake and p.window:IsVisible() and not Fighting() then p:Rescope(o) end
+        end)
+    end
+    pad:Rescope(MenuCurrent())
 end
 
 ---------------------------------------------------------------------------
@@ -193,6 +238,7 @@ function UI:LayerRow(index)
         local stop = CreateFrame("Frame", nil, row)
         stop:SetAllPoints(row.delay)
         row.delayPad = stop
+        stop.padTipFrame = row.delay
         stop.padEngage = true
         stop.padNudge = function(dir)
             local layer = R:GetConfig(row.card, row.rank, true)[row.moment][row.layerIndex]
@@ -216,6 +262,7 @@ end
 local wrapRefresh = R.RefreshUI
 function R:RefreshUI(...)
     wrapRefresh(self, ...)
+    if Fighting() then return end
     for _, heading in ipairs(UI.sectionRows or {}) do heading.padSkip = true end
     local pad = UI.main and pads[UI.main]
     if pad then pad:Refresh() end
@@ -251,6 +298,7 @@ end
 local wrapRefreshLibrary = UI.RefreshLibrary
 function UI:RefreshLibrary(...)
     wrapRefreshLibrary(self, ...)
+    if Fighting() then return end
     local pad = self.library and pads[self.library]
     if pad then pad:Refresh() end
 end
