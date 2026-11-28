@@ -143,6 +143,7 @@ MimezuPad = {
         local pad = { window = window, opts = opts, refreshed = 0, awake = true }
         function pad:Rescope(control) self.rescoped = control or true; self.focus = control end
         function pad:Refresh() self.refreshed = self.refreshed + 1 end
+        function pad:HasPad() return not InCombatLockdown() end
         pads[#pads + 1] = pad
         return pad
     end,
@@ -412,6 +413,8 @@ local before = R.selected
 mainPad.opts.groups(1, nil)
 assert(R.selected == (R.Pad.StepCard(cardsShown, before, 1) or before), "R2: the next action")
 assert(mainPad.opts.first() and mainPad.opts.first().card == R.selected, "the focus starts on the selected action")
+while mainPad.opts.groups(1, nil) do end
+assert(R.selected == cardsShown[#cardsShown], "R2 stops on the last action")
 for _, heading in ipairs(R.UI.sectionRows) do assert(heading.padSkip, "section headings are out of the ring") end
 local actionRow = R.UI.actionRows[1]
 local wasOn = actionRow.card.enabled
@@ -478,6 +481,7 @@ libPad.opts.groups(1, nil)
 assert(R.UI.libraryPage == 1, "R2: the next page")
 libPad.opts.groups(-1, nil)
 assert(R.UI.libraryPage == 0, "L2: back")
+assert(libPad.opts.groups(-1, nil) == false and R.UI.libraryPage == 0, "the first page: nothing stepped (the focus stays)")
 R.UI.library:Hide()
 R.UI:OpenSets()
 assert(padOf(R.UI.sets), "Sound sets has the pad")

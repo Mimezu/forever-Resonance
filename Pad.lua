@@ -64,7 +64,8 @@ local function MenuRows(dir, popup)
     if not m then return false end
     if dir == nil then return #m.entries > Pad.MENU_ROWS end
     local to = Pad.MenuOffset(m.offset, dir, #m.entries)
-    if to then m.offset = to; m:Refresh() end
+    if not to then return false end
+    m.offset = to; m:Refresh()
     return true
 end
 -- The d-pad past its top / bottom row scrolls it a row, as the wheel does
@@ -148,6 +149,10 @@ local function Depth(f)
     return n
 end
 local function PadOf(control)
+    local top = lib.Top and lib.Top()
+    for window, pad in pairs(pads) do
+        if pad == top and lib.Within(control, window) then return pad end
+    end
     local best, depth
     for window, pad in pairs(pads) do
         if window:IsShown() and lib.Within(control, window) and (not depth or Depth(window) > depth) then
@@ -166,14 +171,14 @@ function UI:Menu(anchor, ...)
     local pad = PadOf(anchor)
     local opener = pad and pad.focus
     wrapMenu(self, anchor, ...)
-    if not (pad and pad.awake) then menuPad = nil; return end
+    if not (pad and pad.awake and pad:HasPad()) then menuPad = nil; return end
     menuPad, menuOpener = pad, opener
     if not self.menu.padHooked then
         self.menu.padHooked = true
         self.menu:HookScript("OnHide", function()
             local p, o = menuPad, menuOpener
             menuPad, menuOpener = nil, nil
-            if p and p.awake and p.window:IsVisible() and not Fighting() then p:Rescope(o) end
+            if p and p.awake and p:HasPad() and p.window:IsVisible() then p:Rescope(o) end
         end)
     end
     pad:Rescope(MenuCurrent())
@@ -192,11 +197,10 @@ local function StepAction(dir)
     local cards = Pad.VisibleCards(R.Profile, UI.search:GetText())
     if dir == nil then return #cards > 1 end
     local card = Pad.StepCard(cards, R.selected, dir)
-    if card then
-        R.selected, R.selectedRank = card, nil
-        UI.editorScroll:SetVerticalScroll(0)
-        R:RefreshUI()
-    end
+    if not card then return false end
+    R.selected, R.selectedRank = card, nil
+    UI.editorScroll:SetVerticalScroll(0)
+    R:RefreshUI()
     return true
 end
 
@@ -265,7 +269,7 @@ function R:RefreshUI(...)
     if Fighting() then return end
     for _, heading in ipairs(UI.sectionRows or {}) do heading.padSkip = true end
     local pad = UI.main and pads[UI.main]
-    if pad then pad:Refresh() end
+    if pad and pad:HasPad() then pad:Refresh() end
 end
 
 ---------------------------------------------------------------------------
@@ -274,7 +278,8 @@ end
 local function StepPage(dir)
     if dir == nil then return UI.previousPage:IsEnabled() or UI.nextPage:IsEnabled() end
     local b = dir < 0 and UI.previousPage or UI.nextPage
-    if b:IsEnabled() then b:Click() end
+    if not b:IsEnabled() then return false end
+    b:Click()
     return true
 end
 
@@ -300,7 +305,7 @@ function UI:RefreshLibrary(...)
     wrapRefreshLibrary(self, ...)
     if Fighting() then return end
     local pad = self.library and pads[self.library]
-    if pad then pad:Refresh() end
+    if pad and pad:HasPad() then pad:Refresh() end
 end
 
 ---------------------------------------------------------------------------
