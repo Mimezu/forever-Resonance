@@ -2,7 +2,7 @@
 ## Title: Resonance
 ## Notes: Drag in actions and build your own layered spell sounds.
 ## Author: Mimezu
-## Version: 2.3.0-forever.16
+## Version: 2.4.0-forever.17
 ## SavedVariables: ResonanceForeverDB
 ## LoadSavedVariablesFirst: 1
 # Settings load through native SavedVariables.
@@ -21,4 +21,5 @@ Theme.lua
 UI.lua
 Options.lua
 Pad.lua
+Party.lua
 Core.lua

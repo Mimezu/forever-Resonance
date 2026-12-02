@@ -87,15 +87,17 @@ function R:RemoveCustomSound(key)
     return true
 end
 
-function R:PlayKey(key)
+-- channel: given for a party member's sound, whose result says nothing about your library.
+function R:PlayKey(key, channel)
     local kind, id
     if type(key) == "string" then kind, id = key:match("^(%a+):(%d+)$") end
     id = tonumber(id)
     if not id then return false end
     local played, handle
-    if kind == "kit" then played, handle = self.Call(PlaySound, id, self.DB.channel, false)
-    elseif kind == "file" then played, handle = self.Call(PlaySoundFile, id, self.DB.channel)
+    if kind == "kit" then played, handle = self.Call(PlaySound, id, channel or self.DB.channel, false)
+    elseif kind == "file" then played, handle = self.Call(PlaySoundFile, id, channel or self.DB.channel)
     else return false end
+    if channel then return played == true, handle end
     -- Runs on every cast: record the result only when it changed.
     local check = self.DB.soundChecks[key]
     if not check or check.build ~= self.build or check.played ~= (played == true) then

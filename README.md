@@ -1,6 +1,6 @@
 # Resonance for Forever
 
-Version 2.3.0-forever.16 · client interface 16001
+Version 2.4.0-forever.17 · client interface 16001
 
 ## Opening
 
@@ -64,12 +64,23 @@ Playback listens to the player's cast events, not other players or pet autocasts
 
 `ResonanceForeverDB` is an account saved variable, partitioned by character name/realm, stored through the client's native SavedVariables. Retail's `ResonanceDB` and Retail addon files are not modified.
 
+## Party sounds
+
+Hear the sounds your party members made in Resonance. Settings:
+
+- **Hear my party**: off until you turn it on.
+- **Share my sounds**: on. Costs nothing unless a party member runs Resonance.
+- **Party volume**: the game volume slider party sounds follow (Effects by default; Ambience gives them their own slider).
+
+Setups are swapped out of combat, over party, raid or instance chat; nothing is sent per cast or in combat. Each client then plays a member's sounds from that member's own casts, within about 40 yards. In a raid: your subgroup. `/res party` shows setups heard and casts seen; "hidden" counts casts the game kept secret, which stay silent.
+
 ## Commands
 
 - `/res` or `/resonance`: toggle the editor.
 - `/res on`, `/res off`: enable or disable action sounds.
 - `/res style a|b|c`: switch the window style (Classic, Legacy, Flat).
 - `/res stop`: stop active Resonance audio and pending layers.
+- `/res party`: party sounds status.
 - `/res help`: show a short usage reminder.
 
 ## Verification
@@ -80,6 +91,7 @@ From the client root, with Lua 5.1:
 lua5.1 Interface/AddOns/Resonance/tests/Behavior.lua
 lua5.1 Interface/AddOns/Resonance/tests/UI.lua
 lua5.1 Interface/AddOns/Resonance/tests/Scheduler.lua
+lua5.1 Interface/AddOns/Resonance/tests/Party.lua
 ```
 
 Behavior checks cover rank discovery/inheritance/overrides, cursor interpretation, passive and item rejection, trigger conflicts, player-only event dispatch, delays, interruption, channel stop, late events, duplicate success events, secret values, playback results, sound filtering, set round trips, invalid imports, backups, and character separation. UI mocks exercise construction, sound assignment, rank edits, previews, set sharing, removal/undo, filters, reopening, and reuse of pooled frames. Lua 5.1 syntax is checked for all shipped Lua files. These checks don't replace live visual, audible, and reload validation.

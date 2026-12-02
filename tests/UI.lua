@@ -149,7 +149,7 @@ MimezuPad = {
     end,
 }
 local function padOf(window) for _, p in ipairs(pads) do if p.window == window then return p end end end
-for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "Theme", "UI", "Options", "Pad", "Core" }) do
+for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "Theme", "UI", "Options", "Pad", "Party", "Core" }) do
     assert(loadfile(root .. file .. ".lua"))("Resonance", R)
 end
 R.EventFrame.scripts.OnEvent(nil, "ADDON_LOADED", "Resonance")
@@ -493,6 +493,16 @@ assert(setPad.opts.busy() == true, "a capturing keycap passes every press on")
 R.UI.keycap.scripts.OnKeyDown(R.UI.keycap, "ESCAPE")
 R.UI.keycap.padY()
 assert(GetBindingKey(R.TOGGLE_BINDING) == nil, "Y clears the key")
+-- Party sounds: hear (opt-in), share, and the volume slider they follow
+assert(R.UI.partyHear:GetText() == "Off" and R.UI.partyShare:GetText() == "On" and R.UI.partyChannel:GetText() == "Effects", "party rows show the defaults")
+click(R.UI.partyHear)
+assert(R.DB.party.hear == true and R.UI.partyHear:GetText() == "On", "Hear my party turns on")
+click(R.UI.partyShare)
+assert(R.DB.party.share == false and R.UI.partyShare:GetText() == "Off", "Share my sounds turns off")
+click(R.UI.partyChannel)
+assert(R.DB.party.channel == "Ambience" and R.UI.partyChannel:GetText() == "Ambience", "Party volume steps to Ambience")
+for _ = 1, 4 do click(R.UI.partyChannel) end
+assert(R.DB.party.channel == "SFX", "and wraps around")
 R.UI.settings:Hide()
-print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page")
+print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page, party rows")
 print("Library entries: " .. #R.Library)

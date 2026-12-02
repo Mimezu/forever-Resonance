@@ -42,7 +42,8 @@ function R:StopAll()
     self:ScheduleAudio()
 end
 
-function R:PlayLayers(layers)
+-- channel: a party member's sounds play on the party's own sound channel.
+function R:PlayLayers(layers, channel)
     local group = { handles = {}, pending = 0, expires = GetTime() + 120 }
     if not layers or #layers == 0 then self:ScheduleAudio(); return group end
     self.groups[group] = true
@@ -50,10 +51,10 @@ function R:PlayLayers(layers)
         if layer.sound and layer.enabled ~= false then
             local delay = math.max(0, math.min(30000, tonumber(layer.delay) or 0)) / 1000
             if delay == 0 then
-                local _, handle = self:PlayKey(layer.sound)
+                local _, handle = self:PlayKey(layer.sound, channel)
                 if handle then group.handles[#group.handles + 1] = handle end
             else
-                self.jobs[#self.jobs + 1] = { at = GetTime() + delay, sound = layer.sound, group = group }
+                self.jobs[#self.jobs + 1] = { at = GetTime() + delay, sound = layer.sound, group = group, channel = channel }
                 group.pending = group.pending + 1
             end
         end
@@ -70,7 +71,7 @@ function R:Tick()
         local job = self.jobs[index]
         if job.group.cancelled or now >= job.at then
             if not job.group.cancelled then
-                local _, handle = self:PlayKey(job.sound)
+                local _, handle = self:PlayKey(job.sound, job.channel)
                 if handle then table.insert(job.group.handles, handle) end
             end
             job.group.pending = job.group.pending - 1

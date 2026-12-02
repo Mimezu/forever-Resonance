@@ -1047,8 +1047,8 @@ function UI:OpenSets()
     self:UpdateModal()
 end
 
--- Settings dialog: the toggle key and the minimap icon.
-local SETTINGS_W, SETTINGS_H = 420, 190
+-- Settings dialog: the toggle key, the minimap icon and party sounds.
+local SETTINGS_W, SETTINGS_H = 420, 290
 function UI:OpenSettings()
     if self.library then self.library:Hide() end
     if self.sets then self.sets:Hide() end
@@ -1071,12 +1071,37 @@ function UI:OpenSettings()
         R:OnMinimapChanged(function()
             if UI.minimapToggle then UI.minimapToggle:SetText(R:MinimapShown() and "On" or "Off") end
         end)
+        if R.DB.party then
+            text(f, "Hear my party", LEFT, TOP - 72, controlX - LEFT - GAP)
+            self.partyHear = button(f, "", controlX, TOP - 66, controlW, function()
+                R:SetPartyHear(not R.DB.party.hear); UI:RefreshParty()
+            end)
+            text(f, "Share my sounds", LEFT, TOP - 105, controlX - LEFT - GAP)
+            self.partyShare = button(f, "", controlX, TOP - 99, controlW, function()
+                R:SetPartyShare(not R.DB.party.share); UI:RefreshParty()
+            end)
+            text(f, "Party volume", LEFT, TOP - 138, controlX - LEFT - GAP)
+            self.partyChannel = button(f, "", controlX, TOP - 132, controlW, function()
+                local list, at = R.PartyChannels, 1
+                for i, c in ipairs(list) do if c == R.DB.party.channel then at = i end end
+                R:SetPartyChannel(list[at % #list + 1]); UI:RefreshParty()
+            end)
+        end
         f:SetScript("OnHide", function() UI:UpdateModal() end)
     end
     self.minimapToggle:SetText(R:MinimapShown() and "On" or "Off")
+    self:RefreshParty()
     self.settings:Show()
     R:RefreshKeys()
     self:UpdateModal()
+end
+
+function UI:RefreshParty()
+    local party = R.DB.party
+    if not (party and self.partyHear) then return end
+    self.partyHear:SetText(party.hear and "On" or "Off")
+    self.partyShare:SetText(party.share and "On" or "Off")
+    self.partyChannel:SetText(R.PartyChannelLabels[party.channel] or party.channel)
 end
 
 function R:ToggleUI()
