@@ -153,6 +153,8 @@ function R:CreateMinimapButton()
     end)
     b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     self.minimapButton = b
+    -- (back on the rim when the minimap changes size after login)
+    if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() placeMinimapButton(b) end) end
     placeMinimapButton(b)
     return b
 end
