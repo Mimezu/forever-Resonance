@@ -99,6 +99,12 @@ end
 local minimapToggles = {}
 function R:MinimapShown() return not (self.DB.minimap and self.DB.minimap.hide) end
 
+local function GamepadUI()
+    if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return true end
+    return C_InputInterfaceStyle and C_InputInterfaceStyle.GetCurrentStyle and Enum and Enum.InputDeviceInterfaceType
+        and C_InputInterfaceStyle.GetCurrentStyle() == Enum.InputDeviceInterfaceType.Gamepad or false
+end
+
 local function placeMinimapButton(b)
     local angle = math.rad(R.DB.minimap.angle or 205)
     local radius = (Minimap:GetWidth() / 2) + 5
@@ -172,7 +178,10 @@ function R:RegisterSettingsPage()
     open:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -14)
     open:SetText("Open")
     open:SetScript("OnClick", function()
-        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+        -- Closing Blizzard's panel from addon code runs the gamepad window manager with
+        -- addon taint (pad buttons dead until /reload), so with the pad UI Settings stays
+        -- open behind; this window sits above it.
+        if SettingsPanel and SettingsPanel:IsShown() and not GamepadUI() then HideUIPanel(SettingsPanel) end
         -- After Settings has finished closing, so its hide can't take the window with it.
         if C_Timer and C_Timer.After then C_Timer.After(0, function() R:OpenUI() end) else R:OpenUI() end
     end)
