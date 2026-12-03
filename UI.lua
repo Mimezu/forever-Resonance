@@ -366,6 +366,8 @@ function UI:LayerRow(index)
         end
         local layers = R:GetConfig(row.card, row.rank, true)[row.moment]
         if layers[row.layerIndex] then layers[row.layerIndex].delay = math.floor(value) end
+        -- (the delay travels in your shared setup)
+        if R.PartyDirty then R:PartyDirty() end
     end
     row.delay:SetScript("OnTextChanged", commit)
     row.delay:SetScript("OnEditFocusLost", function(self)

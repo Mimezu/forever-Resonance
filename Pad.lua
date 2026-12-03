@@ -249,6 +249,7 @@ function UI:LayerRow(index)
             if not layer then return end
             layer.delay = Pad.StepDelay(layer.delay, dir)
             row.delay:SetText(tostring(layer.delay))
+            if R.PartyDirty then R:PartyDirty() end
         end
     end
     return row
