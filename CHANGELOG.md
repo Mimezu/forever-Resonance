@@ -1,3 +1,10 @@
+# 2.4.1-forever.18
+
+- Party sounds: group chat only; a malformed message can't raise an error; delay edits reach the party.
+- Pad UI: Settings > Open leaves Blizzard's panel open (no stuck pad buttons).
+- Minimap icon follows a resized minimap. Keycap stops listening in combat.
+- README to one screen (docs/DETAILS.md).
+
 # 2.4.0-forever.17
 
 - Party sounds: hear the sounds your party members made in Resonance. Settings: **Hear my party** (off until you turn it on), **Share my sounds** (on), **Party volume** (which game volume slider they follow).
