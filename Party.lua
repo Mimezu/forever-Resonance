@@ -276,6 +276,7 @@ function R:PartyCast(event, unit, guid, spellID)
     if event == "UNIT_SPELLCAST_CHANNEL_STOP" then StopUnit(unit, "channel"); return end
     if event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED"
         or event == "UNIT_SPELLCAST_FAILED_QUIET" then StopUnit(unit); return end
+    if not next(P.setups) then return end -- (no one's setup: skip the name lookup)
     local name = UnitKey(unit)
     local setup = name and P.setups[name]
     if not setup then return end
