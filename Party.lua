@@ -11,6 +11,7 @@ local _, R = ...
 -- Setup text: entries "ids/cast/casting/channel" joined by ";", ids joined
 -- by ".", layers "f<FileDataID>@<ms>" or "k<SoundKitID>@<ms>" joined by ",".
 local PREFIX = "ResonanceF"
+local GROUP_CHATS = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 local CHUNK = 220            -- setup text per message (a message holds 255)
 local MAX_CHUNKS = 40
 local SEND_EVERY = 0.25      -- s between two messages
@@ -321,6 +322,9 @@ end
 function R:PartyMessage(prefix, text, chat, sender)
     if prefix ~= PREFIX or not (self.Safe(text) and self.Safe(chat) and self.Safe(sender)) then return end
     if type(text) ~= "string" or #text > 255 then return end
+    -- Group chat only: a whisper from outside the group could ask for your setup or plant one
+    -- under a member's first name.
+    if not GROUP_CHATS[chat] then return end
     local name = Short(sender)
     if not name or name == P.me then return end
     local kind, a, b, c, d = text:match("^(%a)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)\t?(.*)$")

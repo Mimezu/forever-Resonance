@@ -241,5 +241,9 @@ as(B, function(R)
     end)
     check(ok and R.Party.setups.Ann == nil, "a fractional chunk index is refused")
     R.Party.parts = {}
+    local was = #sent
+    R:PartyMessage("ResonanceF", "Q	Bob	x", "WHISPER", "Eve-Elsewhere")
+    R:PartyMessage("ResonanceF", "D	abcd	1	2	zz", "WHISPER", "Ann-Elsewhere")
+    check(#sent == was and next(R.Party.parts) == nil, "whispers are ignored")
 end)
 print("PASS: " .. checked .. " party sound checks")
