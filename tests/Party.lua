@@ -233,5 +233,13 @@ as(B, function(R)
     R:PartyMessage("Other", "H\t1\tabc\t1", "PARTY", "Ann-Realm")
     R:PartyMessage("ResonanceF", { secret = true }, "PARTY", "Ann-Realm")
     check(R.Party.setups.Ann == nil and next(R.Party.parts) == nil, "bad parts, other prefixes and secrets are ignored")
+    -- a fractional chunk index used to leave a hole that table.concat errored on
+    local ok = pcall(function()
+        for _, i in ipairs({ "1", "2", "4", "3.5" }) do
+            R:PartyMessage("ResonanceF", "D	abcd	" .. i .. "	4	zz", "PARTY", "Ann-Realm")
+        end
+    end)
+    check(ok and R.Party.setups.Ann == nil, "a fractional chunk index is refused")
+    R.Party.parts = {}
 end)
 print("PASS: " .. checked .. " party sound checks")

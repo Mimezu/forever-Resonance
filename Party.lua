@@ -336,7 +336,8 @@ function R:PartyMessage(prefix, text, chat, sender)
         if Short(a) ~= P.me or not Sharing() then return end
         if b == Mine().hash then SendSetup(b) else Hello(false) end
     elseif kind == "D" and Hearing() then
-        local i, n = tonumber(b), tonumber(c)
+        -- (whole numbers only: a chunk "2.5" would leave a hole that table.concat errors on)
+        local i, n = b:match("^%d+$") and tonumber(b), c:match("^%d+$") and tonumber(c)
         if not (i and n and n >= 1 and n <= MAX_CHUNKS and i >= 1 and i <= n and #d <= CHUNK) then return end
         if P.setups[name] and P.setups[name].hash == a then return end
         local parts = P.parts[name]
