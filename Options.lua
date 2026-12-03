@@ -54,6 +54,12 @@ local function stopCapture()
     button:EnableKeyboard(false)
     R:RefreshKeys()
 end
+-- A fight starting stops a listening keycap: it would take the first key of the fight.
+if CreateFrame then
+    local combat = CreateFrame("Frame")
+    combat:RegisterEvent("PLAYER_REGEN_DISABLED")
+    combat:SetScript("OnEvent", stopCapture)
+end
 
 -- Listens for the next key: modifiers combine, Escape cancels.
 function R:CaptureToggleKey(button)
