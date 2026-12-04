@@ -1,5 +1,6 @@
 # 2.4.1-forever.18
 
+- Party sounds play: the game hides party members' casts (first test: casts 1, hidden 1, out of combat), so a sharer's client now names each of its casts that has a sound, in one short message, while someone hears. Works in combat; a chat lockdown drops them. `/res party` adds heard, sent, blocked and who hears.
 - Party sounds: group chat only; a malformed message can't raise an error; delay edits reach the party.
 - Pad UI: Settings > Open leaves Blizzard's panel open (no stuck pad buttons).
 - Minimap icon follows a resized minimap. Keycap stops listening in combat.

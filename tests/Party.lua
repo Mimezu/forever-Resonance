@@ -160,6 +160,58 @@ cast(B, "UNIT_SPELLCAST_SUCCEEDED", "party1", "g5", 200)
 check(#plays == 3, "/res off silences the party too")
 as(B, function(R) R.Profile.enabled = true end)
 
+-- The game hides party casts: Ann's client names her own casts instead
+local function own(event, guid, spellID)
+    as(A, function(R) R:PartyOwnCast(event, "player", guid, spellID) end)
+end
+check(A.R.Party.hearers.Bob, "Ann knows Bob hears")
+plays = {}
+local sentBefore = #sent
+own("UNIT_SPELLCAST_START", "Cast-3-1-0-100-000000AB01", 100)
+check(#sent == sentBefore + 1 and sent[#sent].text == "C\tg\t100\t0-000000AB01", "a cast bar is named: " .. sent[#sent].text)
+check(#plays == 1 and plays[1].id == 5001 and plays[1].client == "Bob" and plays[1].channel == "Ambience", "Bob hears the casting layer")
+own("UNIT_SPELLCAST_STOP", "Cast-3-1-0-100-000000AB01", 100)
+check(plays[1].stopped, "its end stops it")
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-100-000000AB01", 100)
+run(now + 0.3)
+check(#plays == 2 and plays[2].id == 42, "the cast layer follows, delayed")
+cast(B, "UNIT_SPELLCAST_SUCCEEDED", "party1", "Cast-3-1-0-100-000000AB01", 100)
+run(now + 0.3)
+check(#plays == 2, "the same cast seen by Bob's game too: once")
+sentBefore = #sent
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-300-000000AB02", 300)
+own("UNIT_SPELLCAST_FAILED", "Cast-3-1-0-300-000000AB02", 300)
+own("UNIT_SPELLCAST_SUCCEEDED", { secret = true }, { secret = true })
+check(#sent == sentBefore, "no sound, no cast bar, or hidden: nothing sent")
+combat = true
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB03", 200)
+check(#plays == 3 and plays[3].id == 9000, "in combat too")
+combat = false
+lockdown = true
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB04", 200)
+check(#plays == 3 and A.R.Party.stats.blocked == 1, "chat lockdown: counted, dropped")
+lockdown = false
+ranges.party1 = false
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB05", 200)
+check(#plays == 3, "out of range: silent")
+ranges.party1 = nil
+as(B, function(R)
+    R:PartyMessage("ResonanceF", "C\tc\t200\tzz", "PARTY", "Eve-Realm")
+    R:PartyMessage("ResonanceF", "C\tq\t200\tzz", "PARTY", "Ann-Realm")
+    R:PartyMessage("ResonanceF", "C\tc\t200\t<script>", "PARTY", "Ann-Realm")
+    R:PartyMessage("ResonanceF", "C\tc\t200\tzz", "WHISPER", "Ann-Realm")
+end)
+check(#plays == 3, "strangers, bad moments, bad casts and whispers: silent")
+as(B, function(R) R:SetPartyHear(false) end)
+run(now + 5)
+check(not A.R.Party.hearers.Bob, "Bob stops hearing: Ann knows")
+sentBefore = #sent
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB06", 200)
+check(#sent == sentBefore, "no one hears: nothing sent")
+as(B, function(R) R:SetPartyHear(true) end)
+run(now + 10)
+check(A.R.Party.hearers.Bob and B.R.Party.setups.Ann, "Bob hears again")
+
 -- Ann edits in combat: nothing is sent until combat ends
 combat = true
 before = #sent

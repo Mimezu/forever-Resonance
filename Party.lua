@@ -1,13 +1,17 @@
 local _, R = ...
 -- Party sounds. Resonance users in a party swap their sound setups out of
--- combat; each client then plays a party member's sounds from that member's
--- own cast events. Nothing is sent per cast, and nothing in combat.
+-- combat. The game hides other players' casts from addons, so a sharer's
+-- client names each of its own casts that has sounds, in a short message,
+-- while someone in the party hears; theirs plays the layers from the setup.
 --
 -- Messages (prefix ResonanceF, tab separated, party / raid / instance chat):
---   H 1 <hash|-> <ask 0|1>   hello: my setup's hash ("-": not sharing);
---                            ask 1: answer with your hello
+--   H 1 <hash|-> <ask 0|1> <hear 0|1>   hello: my setup's hash ("-": not
+--                            sharing); ask 1: answer with your hello
 --   Q <name> <hash>          asks <name> for that setup
 --   D <hash> <i> <n> <text>  setup text, part i of n
+--   C <c|g|n> <spellID> <cast>  I cast: c lands, g cast bar, n channel;
+--                            <cast>: the end of the cast's GUID
+--   X <g|n|*>                my cast bar / channel / either ended
 -- Setup text: entries "ids/cast/casting/channel" joined by ";", ids joined
 -- by ".", layers "f<FileDataID>@<ms>" or "k<SoundKitID>@<ms>" joined by ",".
 local PREFIX = "ResonanceF"
@@ -23,15 +27,20 @@ local P = {
     parts = {},              -- short name -> setup being received
     asked = {},              -- short name -> { hash, at }
     hashes = {},             -- short name -> last hash heard
+    hearers = {},            -- short name -> true: hears the party
+    mineActive = {},         -- casting / channel -> true: named to the party
     outbox = {},
     active = {},             -- unit -> { casting = { spellID, group }, channel = ... }
     seen = {}, seenCount = 0,
-    stats = { casts = 0, hidden = 0, far = 0, played = 0 },
+    stats = { casts = 0, hidden = 0, heard = 0, far = 0, played = 0, sent = 0, blocked = 0 },
 }
 R.Party = P
 R.PartyChannels = { "SFX", "Ambience", "Dialog", "Music", "Master" }
 R.PartyChannelLabels = { SFX = "Effects", Ambience = "Ambience", Dialog = "Dialog", Music = "Music", Master = "Master" }
 local UNITS = { "party1", "party2", "party3", "party4" }
+local MOMENTS = { UNIT_SPELLCAST_SUCCEEDED = "cast", UNIT_SPELLCAST_START = "casting", UNIT_SPELLCAST_CHANNEL_START = "channel" }
+local LETTER = { cast = "c", casting = "g", channel = "n" }
+local MOMENT = { c = "cast", g = "casting", n = "channel" }
 local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED",
     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTED",
     "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET" }
@@ -136,7 +145,7 @@ local mine
 local function Mine()
     if not mine then
         local text = Sharing() and R:PartySetupText() or nil
-        mine = { text = text, hash = text and Hash(text) or "-" }
+        mine = { text = text, hash = text and Hash(text) or "-", spells = text and R.ParsePartySetup(text) or {} }
     end
     return mine
 end
@@ -236,7 +245,7 @@ local function Hello(ask, wait)
         if not (Worth() and Chat()) then return end
         local hash = Mine().hash
         P.helloHash = hash
-        Send("H", "1", hash, asking and "1" or "0")
+        Send("H", "1", hash, asking and "1" or "0", Hearing() and "1" or "0")
     end)
 end
 
@@ -270,6 +279,35 @@ local function Forget(name)
     P.setups[name], P.parts[name], P.asked[name] = nil, nil, nil
 end
 
+-- The end of a cast's GUID: the same cast seen twice plays once
+local function Tail(guid)
+    if type(guid) ~= "string" or not R.Safe(guid) then return "" end
+    return (guid:sub(-12):gsub("[^%w%-]", ""))
+end
+
+local function Play(unit, name, spellID, moment, cast)
+    local setup = P.setups[name]
+    local sounds = setup and setup.spells[spellID]
+    if not sounds or #sounds[moment] == 0 then return end
+    if cast ~= "" then
+        local key = name .. moment .. cast
+        if P.seen[key] then return end
+        if P.seenCount > 200 then P.seen, P.seenCount = {}, 0 end
+        P.seen[key], P.seenCount = true, P.seenCount + 1
+    end
+    -- Far away: silent. A range the game keeps hidden plays.
+    local near, checked = R.Call(UnitInRange, unit)
+    if checked and near == false then P.stats.far = P.stats.far + 1; return end
+    if moment ~= "cast" then StopUnit(unit, moment) end
+    local group = R:PlayLayers(sounds[moment], Opts().channel)
+    P.stats.played = P.stats.played + 1
+    if moment ~= "cast" then
+        P.active[unit] = P.active[unit] or {}
+        P.active[unit][moment] = { spellID = spellID, group = group }
+    end
+end
+
+-- A party member's own cast events: the game mostly hides what they cast
 function R:PartyCast(event, unit, guid, spellID)
     if not (Hearing() and self.Profile and self.Profile.enabled) or not self.Safe(unit) then return end
     if event == "UNIT_SPELLCAST_STOP" then StopUnit(unit, "casting"); return end
@@ -278,11 +316,8 @@ function R:PartyCast(event, unit, guid, spellID)
         or event == "UNIT_SPELLCAST_FAILED_QUIET" then StopUnit(unit); return end
     if not next(P.setups) then return end -- (no one's setup: skip the name lookup)
     local name = UnitKey(unit)
-    local setup = name and P.setups[name]
-    if not setup then return end
-    local moment = (event == "UNIT_SPELLCAST_SUCCEEDED" and "cast")
-        or (event == "UNIT_SPELLCAST_START" and "casting")
-        or (event == "UNIT_SPELLCAST_CHANNEL_START" and "channel")
+    if not (name and P.setups[name]) then return end
+    local moment = MOMENTS[event]
     if not moment then return end
     -- Counted once a cast: when it lands, or when a channel starts
     local counted = moment ~= "casting"
@@ -291,23 +326,44 @@ function R:PartyCast(event, unit, guid, spellID)
         if counted then P.stats.hidden = P.stats.hidden + 1 end
         return
     end
-    local sounds = setup.spells[spellID]
+    Play(unit, name, spellID, moment, Tail(guid))
+end
+
+-- Your own casts, named to the party at once (never queued: late is useless)
+local function SendNow(...)
+    local chat = Chat()
+    if not chat then return end
+    if Held() == "lockdown" then P.stats.blocked = P.stats.blocked + 1; return end
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, table.concat({ ... }, "\t"), chat)
+    if ok and (type(result) ~= "number" or result == 0) then
+        P.stats.sent = P.stats.sent + 1
+    else
+        P.stats.blocked = P.stats.blocked + 1
+        P.lastError = ok and ("result " .. tostring(result)) or tostring(result)
+    end
+end
+
+function R:PartyOwnCast(event, unit, guid, spellID)
+    if not (next(P.hearers) and Sharing() and self.Profile and self.Profile.enabled) then return end
+    local stop = (event == "UNIT_SPELLCAST_STOP" and "casting") or (event == "UNIT_SPELLCAST_CHANNEL_STOP" and "channel")
+        or ((event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED"
+            or event == "UNIT_SPELLCAST_FAILED_QUIET") and "*")
+    if stop then
+        local active = P.mineActive
+        if stop == "*" then
+            if active.casting or active.channel then P.mineActive = {}; SendNow("X", "*") end
+        elseif active[stop] then
+            active[stop] = nil
+            SendNow("X", LETTER[stop])
+        end
+        return
+    end
+    local moment = MOMENTS[event]
+    if not moment or not (self.Safe(spellID) and type(spellID) == "number") then return end
+    local sounds = Mine().spells[spellID]
     if not sounds or #sounds[moment] == 0 then return end
-    if moment == "cast" and guid then
-        if P.seen[guid] then return end
-        if P.seenCount > 200 then P.seen, P.seenCount = {}, 0 end
-        P.seen[guid], P.seenCount = true, P.seenCount + 1
-    end
-    -- Far away: silent. A range the game keeps hidden plays.
-    local near, checked = self.Call(UnitInRange, unit)
-    if checked and near == false then P.stats.far = P.stats.far + 1; return end
-    if moment ~= "cast" then StopUnit(unit, moment) end
-    local group = self:PlayLayers(sounds[moment], Opts().channel)
-    P.stats.played = P.stats.played + 1
-    if moment ~= "cast" then
-        P.active[unit] = P.active[unit] or {}
-        P.active[unit][moment] = { spellID = spellID, group = group }
-    end
+    if moment ~= "cast" then P.mineActive[moment] = true end
+    SendNow("C", LETTER[moment], tostring(spellID), Tail(guid))
 end
 
 ---------------------------------------------------------------------------
@@ -329,8 +385,21 @@ function R:PartyMessage(prefix, text, chat, sender)
     local name = Short(sender)
     if not name or name == P.me then return end
     local kind, a, b, c, d = text:match("^(%a)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)\t?(.*)$")
-    if kind == "H" and a == "1" then
+    if kind == "C" or kind == "X" then
+        if not (Hearing() and P.setups[name] and self.Profile and self.Profile.enabled) then return end
+        local unit = Members()[name]
+        if not unit then return end
+        if kind == "X" then
+            if a == "*" then StopUnit(unit) elseif MOMENT[a] then StopUnit(unit, MOMENT[a]) end
+            return
+        end
+        local moment, spellID = MOMENT[a], b:match("^%d+$") and tonumber(b)
+        if not (moment and spellID and #b <= 10 and c:match("^[%w%-]*$") and #c <= 12) then return end
+        P.stats.heard = P.stats.heard + 1
+        Play(unit, name, spellID, moment, c)
+    elseif kind == "H" and a == "1" then
         P.hashes[name] = b
+        P.hearers[name] = d == "1" or nil
         if c == "1" and Sharing() then Hello(false, 1 + math.random() * 2) end
         if b == "-" then
             Forget(name)
@@ -339,6 +408,7 @@ function R:PartyMessage(prefix, text, chat, sender)
         end
     elseif kind == "Q" then
         if Short(a) ~= P.me or not Sharing() then return end
+        P.hearers[name] = true
         if b == Mine().hash then SendSetup(b) else Hello(false) end
     elseif kind == "D" and Hearing() then
         -- (whole numbers only: a chunk "2.5" would leave a hole that table.concat errors on)
@@ -368,12 +438,14 @@ function R:PartyRoster()
     if not Chat() then
         StopEveryone()
         P.setups, P.parts, P.asked, P.hashes, P.outbox, known = {}, {}, {}, {}, {}, {}
+        P.hearers, P.mineActive = {}, {}
         return
     end
     local members, joined, moved = Members(), false, false
     for name in pairs(P.hashes) do
         if not members[name] then Forget(name); P.hashes[name] = nil end
     end
+    for name in pairs(P.hearers) do if not members[name] then P.hearers[name] = nil end end
     for name, unit in pairs(members) do
         if not known[name] then joined = true end
         if known[name] ~= unit then moved = true end
@@ -447,8 +519,13 @@ function R:PartyStatus()
         s.share and "on" or "off", self.PartyChannelLabels[s.channel] or s.channel))
     print("Setups: " .. (#names > 0 and table.concat(names, ", ") or "none")
         .. (#others > 0 and (" · Resonance, no setup: " .. table.concat(others, ", ")) or ""))
-    print(("Casts %d · hidden %d · far %d · played %d"):format(P.stats.casts, P.stats.hidden, P.stats.far, P.stats.played)
-        .. (P.lastError and (" · send error " .. P.lastError) or ""))
+    local st = P.stats
+    print(("Casts %d · hidden %d · heard %d · far %d · played %d"):format(st.casts, st.hidden, st.heard, st.far, st.played))
+    local hearers = {}
+    for name in pairs(P.hearers) do hearers[#hearers + 1] = name end
+    table.sort(hearers)
+    print(("Sent %d · blocked %d · hearing: %s"):format(st.sent, st.blocked, #hearers > 0 and table.concat(hearers, ", ") or "none")
+        .. (P.lastError and (" · error " .. P.lastError) or ""))
 end
 
 function R:InitParty()
@@ -480,6 +557,11 @@ function R:InitParty()
         castFrames[i] = f
     end
     Listen(s.hear)
+    -- Your own casts: named to the party while someone hears
+    local own = CreateFrame("Frame")
+    for _, event in ipairs(CAST_EVENTS) do own:RegisterUnitEvent(event, "player") end
+    own:SetScript("OnEvent", function(_, ...) R:PartyOwnCast(...) end)
+    P.ownFrame = own
     -- Your sounds changing reaches the party after the edits settle
     local changed, refresh = self.Changed, self.RefreshUI
     function R:Changed(...) changed(self, ...); self:PartyDirty() end

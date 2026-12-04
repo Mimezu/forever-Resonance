@@ -72,7 +72,7 @@ Hear the sounds your party members made in Resonance. Settings:
 - **Share my sounds**: on. Costs nothing unless a party member runs Resonance.
 - **Party volume**: the game volume slider party sounds follow (Effects by default; Ambience gives them their own slider).
 
-Setups are swapped out of combat, over party, raid or instance chat; nothing is sent per cast or in combat. Each client then plays a member's sounds from that member's own casts, within about 40 yards. In a raid: your subgroup. `/res party` shows setups heard and casts seen; "hidden" counts casts the game kept secret, which stay silent.
+Setups are swapped out of combat, over party, raid or instance chat. The game hides other players' casts from addons (even out of combat), so while someone in the party hears, a sharer's client names each of its own casts that has a sound in one short message (combat too); the hearer's client plays the layers from the setup, within about 40 yards. A chat lockdown (some instance fights) drops those messages. In a raid: your subgroup. `/res party` shows setups heard, casts seen ("hidden": the game kept them secret), casts heard by message, far, played; and, for your own casts, sent, blocked and who hears.
 
 ## Commands
 
