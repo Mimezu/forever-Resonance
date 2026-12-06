@@ -1,6 +1,6 @@
 # Resonance for Forever
 
-Version 2.4.1-forever.18 · client interface 16001
+Version 2.4.1-forever.19 · client interface 16001
 
 Your own sounds on your spells, abilities, mounts and items.
 

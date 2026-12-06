@@ -1,3 +1,11 @@
+# 2.4.1-forever.19
+
+- Party sounds in a raid: only your subgroup's hellos, asks and setups count. Same messages; older versions still work.
+- Undo removal: never duplicates an action or loses it in a deleted section; ends when a set loads.
+- Faster: Stop and casts in long fights, login (library built on first use, one rank scan), library paging.
+- Style change no longer keeps the old Settings controls.
+- Minimap icon: no stuck drag when hidden mid-drag.
+
 # 2.4.1-forever.18
 
 - Party sounds play: the game hides party members' casts (first test: casts 1, hidden 1, out of combat), so a sharer's client now names each of its casts that has a sound, in one short message, while someone hears. Works in combat; a chat lockdown drops them. `/res party` adds heard, sent, blocked and who hears.
