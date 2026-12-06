@@ -56,6 +56,39 @@ assert(active() == 0, 'stop cancels deadlines')
 R:PlayLayers({ { sound = 'disabled', enabled = false } })
 assert(active() == 0, 'silent layers do not create cleanup work')
 
+-- Many played groups (a long fight): expiry in order, stopped ones skipped,
+-- and Stop handles them all with one wakeup check
+local stopped, made = {}, 0
+StopSound = function(handle) stopped[handle] = (stopped[handle] or 0) + 1 end
+local newTimer = C_Timer.NewTimer
+C_Timer.NewTimer = function(...) made = made + 1; return newTimer(...) end
+local start, many = now, {}
+for i = 1, 300 do
+    many[i] = R:PlayLayers({ { sound = 'hit' .. i, delay = 0 } })
+    if i % 3 == 0 then advance(now + 0.1) end
+end
+assert(made == 1, 'instant sounds share one cleanup wakeup: ' .. made)
+R:StopGroup(many[1]); R:StopGroup(many[150])
+assert(select(2, active()) == start + 120, 'the next expiry is the oldest group still playing')
+local h2, h7 = many[2].handles[1], many[7].handles[1]
+advance(start + 120 + 0.15)
+assert(stopped[h2] == 1 and stopped[h7] == nil and many[5].cancelled and not many[7].cancelled,
+    'groups older than 120 s stop, in order; younger ones keep playing')
+local live = 0
+for _ in pairs(R.groups) do live = live + 1 end
+assert(live == 300 - 6 - 1, 'only the expired and stopped groups left: ' .. live)
+R.Party = { active = { party1 = { casting = {} } } }
+made = 0
+local late = R:PlayLayers({ { sound = 'late', delay = 400 } })
+R:StopAll()
+assert(next(R.groups) == nil and #R.jobs == 0 and late.cancelled and active() == 0, 'stop clears every group and job')
+assert(made <= 1, 'stop all: no timer per group: ' .. made)
+assert(next(R.Party.active) == nil, 'stop all forgets party members playing casts')
+R.Party = nil
+local again = R:PlayLayers({ { sound = 'after', delay = 0 } })
+assert(select(2, active()) == now + 120, 'after a stop all, a new group expires on time')
+R:StopAll(); C_Timer.NewTimer = newTimer; StopSound = function() end
+
 function CreateFrame()
     return { scripts = {}, RegisterEvent = function() end, RegisterUnitEvent = function() end,
         UnregisterEvent = function() end, SetScript = function(self, key, fn) self.scripts[key] = fn end }

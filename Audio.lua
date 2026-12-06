@@ -1,15 +1,32 @@
 local _, R = ...
 R.jobs, R.groups, R.activeCasts, R.seenSuccess = {}, {}, {}, {}
 local audioTimer, audioDeadline, ticking
+local GROUP_LIFE = 120       -- s a played group is kept (and stopped when it ends)
+-- Played groups in the order they expire: every group lives GROUP_LIFE, so the
+-- oldest is always first. Stopped groups leave R.groups and are skipped here.
+local expiry, first, last = {}, 1, 0
+local function Oldest(groups)
+    while first <= last do
+        local group = expiry[first]
+        if groups[group] then return group end
+        expiry[first] = nil
+        first = first + 1
+    end
+    first, last = 1, 0
+end
 
 -- One wakeup at the next actual deadline; no idle or per-frame scheduler.
 function R:ScheduleAudio()
     if ticking then return end
     local deadline
-    local function include(at) deadline = math.min(deadline or at, at) end
-    for _, job in ipairs(self.jobs) do include(job.at) end
-    for group in pairs(self.groups) do include(group.expires) end
-    for _, time in pairs(self.seenSuccess) do include(time + 60) end
+    for _, job in ipairs(self.jobs) do
+        if not deadline or job.at < deadline then deadline = job.at end
+    end
+    local oldest = Oldest(self.groups)
+    if oldest and (not deadline or oldest.expires < deadline) then deadline = oldest.expires end
+    for _, time in pairs(self.seenSuccess) do
+        if not deadline or time + 60 < deadline then deadline = time + 60 end
+    end
     if audioTimer and deadline == audioDeadline then return end
     if audioTimer then audioTimer:Cancel(); audioTimer = nil end
     audioDeadline = deadline
@@ -34,17 +51,25 @@ function R:StopGroup(group)
     self:ScheduleAudio()
 end
 
+-- Every group at once: one wakeup check at the end, not one per group.
 function R:StopAll()
+    local was = ticking
+    ticking = true
+    self.jobs = {}
     for group in pairs(self.groups) do self:StopGroup(group) end
-    self.jobs, self.activeCasts = {}, {}
+    ticking = was
+    self.activeCasts = {}
     self.seenSuccess = {}
+    expiry, first, last = {}, 1, 0
+    -- (party members' cast and channel sounds were in R.groups: stopped above)
+    if self.Party then self.Party.active = {} end
     self:StopPreview()
     self:ScheduleAudio()
 end
 
 -- channel: a party member's sounds play on the party's own sound channel.
 function R:PlayLayers(layers, channel)
-    local group = { handles = {}, pending = 0, expires = GetTime() + 120 }
+    local group = { handles = {}, pending = 0, expires = GetTime() + GROUP_LIFE }
     if not layers or #layers == 0 then self:ScheduleAudio(); return group end
     self.groups[group] = true
     for _, layer in ipairs(layers) do
@@ -59,7 +84,12 @@ function R:PlayLayers(layers, channel)
             end
         end
     end
-    if #group.handles == 0 and group.pending == 0 then self.groups[group] = nil end
+    if #group.handles == 0 and group.pending == 0 then
+        self.groups[group] = nil
+    else
+        last = last + 1
+        expiry[last] = group
+    end
     self:ScheduleAudio()
     return group
 end
@@ -78,8 +108,10 @@ function R:Tick()
             table.remove(self.jobs, index)
         end
     end
-    for group in pairs(self.groups) do
-        if now >= group.expires then self:StopGroup(group) end
+    local oldest = Oldest(self.groups)
+    while oldest and now >= oldest.expires do
+        self:StopGroup(oldest)
+        oldest = Oldest(self.groups)
     end
     for guid, time in pairs(self.seenSuccess) do
         if now >= time + 60 then self.seenSuccess[guid] = nil end
