@@ -54,7 +54,7 @@ local function initialize()
             print("Resonance sounds: " .. message)
         elseif message:match("^style") then
             local id = (message:match("^style%s+(%a)$") or ""):upper()
-            if not R.Theme:Label(id) then print("Resonance: /res style a, b, or c (Classic, Legacy, Flat)."); return end
+            if not R.Theme:Label(id) then print("Resonance: /res style a, b, c, or d (Classic, Legacy, Flat, Clean Forever)."); return end
             if R.UI.main then R.UI:SetSkin(id) else R.DB.skin = R.Theme:Use(id) end
             print("Resonance style: " .. R.Theme:Label(id))
         elseif message == "party" then
@@ -62,7 +62,7 @@ local function initialize()
         elseif message == "settings" then
             R:OpenUI(); R.UI:OpenSettings()
         elseif message == "help" then
-            print("Resonance: /res opens the editor. Drag an action into the empty slot, add sounds, and customize ranks if desired. /res stop, /res on, /res off, /res style a|b|c, /res settings, /res party.")
+            print("Resonance: /res opens the editor. Drag an action into the empty slot, add sounds, and customize ranks if desired. /res stop, /res on, /res off, /res style a|b|c|d, /res settings, /res party.")
         else R:ToggleUI() end
     end
 end

@@ -14,11 +14,12 @@ The composition pass adds visible dialog titles, field hints, full-name tooltips
 
 ## Window styles
 
-Choose a style with the **Style** button at the bottom right of the editor, or `/res style a`, `b`, or `c`. Styles change artwork only; layout, actions and sounds are the same.
+Choose a style with the **Style** button at the bottom right of the editor, or `/res style a`, `b`, `c`, or `d`. Styles change artwork only; layout, actions and sounds are the same.
 
 - **A · Classic** (default): Legacy reward-track leather and red panel buttons.
 - **B · Legacy**: the Legacy window used by Forever Names and Petal: challenge leather, bronze plate buttons and minimal scroll bars.
 - **C · Flat**: dark panels with thin borders and flat buttons.
+- **D · Clean Forever**: smooth warm dark gradients, rounded surfaces, soft gold rim and glow on picked things; the main button of a window is bronze with a gold rim. Same look as BindCards' Clean Forever. Art: `Assets\Clean` (made by `tools\clean_art.py`); colours in `docs\CLEAN-SKIN.md`.
 
 In style A the editor uses Forever's native Legacy leather background, metal window borders, inset edges, brown section ribbons, and gold dividers. The window keeps its original size. These atlases are loaded from the client; the Legacy System window does not need to be opened. Missing atlases fall back to dark brown surfaces with muted gold edges.
 
@@ -78,7 +79,7 @@ Setups are swapped out of combat, over party, raid or instance chat. The game hi
 
 - `/res` or `/resonance`: toggle the editor.
 - `/res on`, `/res off`: enable or disable action sounds.
-- `/res style a|b|c`: switch the window style (Classic, Legacy, Flat).
+- `/res style a|b|c|d`: switch the window style (Classic, Legacy, Flat, Clean Forever).
 - `/res stop`: stop active Resonance audio and pending layers.
 - `/res party`: party sounds status.
 - `/res help`: show a short usage reminder.

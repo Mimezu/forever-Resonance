@@ -7,12 +7,16 @@ R.Theme = T
 --   B  Legacy:  the Legacy window used by Forever Names and Petal (challenge
 --               leather, bronze plate buttons, minimal scroll bars).
 --   C  Flat:    dark panels with thin borders; no client atlases.
+--   D  Clean Forever: smooth warm gradients, rounded surfaces, soft gold rim
+--               and glow on picked things (CleanSkin.lua, Assets\Clean; the
+--               BindCards Clean Forever look).
 -- Native art: Blizzard_LegacyRewardTrack.xml, Blizzard_LegacyChallenges.xml,
 -- and SharedUIPanelTemplates / NineSliceLayouts. No dependency on loading the Legacy UI.
 T.Skins = {
     { id = "A", label = "A · Classic" },
     { id = "B", label = "B · Legacy" },
     { id = "C", label = "C · Flat" },
+    { id = "D", label = "D · Clean Forever" },
 }
 T.skin = "A"
 
@@ -30,10 +34,16 @@ local PALETTE = {
     A = { muted = { 0.66, 0.59, 0.46 }, cardTitle = { 0.72, 0.72, 0.68 }, cardText = { 0.62, 0.64, 0.62 } },
     B = { muted = { 0.70, 0.62, 0.48 }, cardTitle = { 1, 0.82, 0 }, cardText = { 0.78, 0.72, 0.60 } },
     C = { muted = { 0.60, 0.60, 0.64 }, cardTitle = { 0.95, 0.95, 0.95 }, cardText = { 0.62, 0.62, 0.66 } },
+    -- Clean tokens: muted B8A584, title FFF3D6.
+    D = { muted = { 0.722, 0.647, 0.518 }, cardTitle = { 1, 0.953, 0.839 }, cardText = { 0.722, 0.647, 0.518 } },
 }
+local Clean = R.CleanSkin
 
 function T:Use(id)
-    self.skin = PALETTE[id] and id or "A"
+    id = PALETTE[id] and id or "A"
+    -- Leaving D: the old windows get their own art back before the rebuild.
+    if self.skin == "D" and id ~= "D" then Clean:Restore() end
+    self.skin = id
     return self.skin
 end
 
@@ -154,6 +164,7 @@ end
 function T:Surface(owner, kind)
     kind = kind or "inset"
     if owner.SetBackdrop then owner:SetBackdrop(nil) end
+    if self.skin == "D" then Clean:Surface(owner, kind); return end
     if self.skin == "C" then
         if kind == "window" then
             -- Same inner rectangle the native border encloses in A and B.
@@ -236,6 +247,7 @@ end
 
 -- Header band from the window's inner top edge down to `height`.
 function T:Header(owner, height)
+    if self.skin == "D" then Clean:Header(owner, TITLE_BAR, height); return end
     if self.skin == "C" then
         Strip(owner, "BACKGROUND", 2, 1, 1, 1, 0.035, 16, 16, 8, TITLE_BAR - 16)
         Strip(owner, "BORDER", 0, 1, 1, 1, 0.09, 16, TITLE_BAR, 8, 1)
@@ -268,15 +280,23 @@ end
 
 -- Horizontal separator inside a window.
 function T:Line(owner, x, y, width)
-    local line = owner:CreateTexture(nil, "BORDER")
+    local line = self.skin == "D" and Clean:Texture(owner, "BORDER") or owner:CreateTexture(nil, "BORDER")
     line:SetPoint("TOPLEFT", x, y)
     line:SetSize(width, 1)
-    if self.skin == "C" then line:SetColorTexture(1, 1, 1, 0.08)
+    if self.skin == "D" then line:SetColorTexture(unpack(Clean.C.line))
+    elseif self.skin == "C" then line:SetColorTexture(1, 1, 1, 0.08)
     else line:SetColorTexture(0.47, 0.34, 0.16, 0.6) end
     return line
 end
 
 function T:Divider(owner, x, y, height)
+    if self.skin == "D" then
+        local divider = Clean:Texture(owner, "BORDER")
+        divider:SetPoint("TOPLEFT", x + 4, y)
+        divider:SetSize(1, height)
+        divider:SetColorTexture(unpack(Clean.C.line))
+        return
+    end
     local divider = owner:CreateTexture(nil, "BORDER")
     divider:SetPoint("TOPLEFT", x, y)
     divider:SetSize(10, height)
@@ -289,6 +309,7 @@ function T:Divider(owner, x, y, height)
 end
 
 function T:Section(owner)
+    if self.skin == "D" then Clean:Surface(owner, "section"); return end
     local bg = owner:CreateTexture(nil, "BACKGROUND")
     bg:SetPoint("TOPLEFT", 0, -1)
     bg:SetPoint("BOTTOMRIGHT", 0, 1)
@@ -307,6 +328,10 @@ end
 -- Action list row: hover, selection and icon frame.
 function T:Action(owner)
     local highlight = owner:GetHighlightTexture()
+    if self.skin == "D" then
+        Clean:Surface(owner, "action", { fade = { highlight, owner.bg } })
+        return
+    end
     if self.skin == "C" then
         highlight:SetVertexColor(1, 1, 1, 0.05)
         owner.bg:SetColorTexture(1, 0.82, 0, 0.09)
@@ -333,6 +358,7 @@ end
 
 -- Moment card (Cast, Casting, Channeling) that grows around its sound layers.
 function T:ChallengeCard(owner)
+    if self.skin == "D" then Clean:Surface(owner, "card"); return end
     if self.skin == "C" then
         Fill(owner, "BACKGROUND", 0, 1, 1, 1, 0.035)
         Outline(owner, 1, 1, 1, 0.08)
@@ -391,6 +417,18 @@ end
 -- Panel buttons. A keeps the native red template art.
 function T:Button(button)
     if self.skin == "A" then return end
+    if self.skin == "D" then
+        local natives = { hide = {}, fade = {} }
+        for _, key in ipairs({ "Left", "Middle", "Right", "LeftSeparator", "RightSeparator" }) do
+            if button[key] then table.insert(natives.hide, button[key]) end
+        end
+        for _, key in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+            local texture = button[key] and button[key](button)
+            if texture then table.insert(natives.fade, texture) end
+        end
+        Clean:Surface(button, "button", natives)
+        return
+    end
     for _, key in ipairs({ "Left", "Middle", "Right", "LeftSeparator", "RightSeparator" }) do
         if button[key] then button[key]:Hide() end
     end
@@ -424,8 +462,27 @@ function T:Button(button)
     button:HookScript("OnDisable", update)
 end
 
--- Window close button. A and B use the native square; C draws a flat cross.
+-- The main action of a window (D: bronze, gold rim and ink). Other styles: no change.
+function T:Primary(button)
+    if self.skin == "D" then Clean:SetKind(button, "primary") end
+end
+
+-- A picked entry: the current menu choice, the selected action row.
+function T:Select(button, selected)
+    if self.skin == "D" then Clean:SetSelected(button, selected) end
+end
+
+-- Window close button. A and B use the native square; C draws a flat cross;
+-- D a smooth cross with a plate under the mouse (no native glyph at all).
 function T:CloseButton(parent)
+    if self.skin == "D" then
+        local close = CreateFrame("Button", nil, parent)
+        close:SetSize(22, 22)
+        -- Centred in the title bar (-16..-39), like C.
+        close:SetPoint("TOPRIGHT", -15, -16.5)
+        Clean:Surface(close, "close")
+        return close
+    end
     if self.skin ~= "C" then
         local close = CreateFrame("Button", nil, parent, "UIPanelCloseButtonNoScripts")
         close:SetSize(24, 24)
@@ -453,6 +510,14 @@ end
 
 -- Single-line input fields (InputBoxTemplate). A and B keep native art.
 function T:Edit(field)
+    if self.skin == "D" then
+        local natives = { hide = {} }
+        for _, key in ipairs({ "Left", "Middle", "Right" }) do
+            if field[key] then table.insert(natives.hide, field[key]) end
+        end
+        Clean:Surface(field, "edit", natives)
+        return
+    end
     if self.skin ~= "C" then return end
     for _, key in ipairs({ "Left", "Middle", "Right" }) do
         if field[key] then field[key]:Hide() end
@@ -463,7 +528,7 @@ function T:Edit(field)
 end
 
 -- UIPanelScrollFrameTemplate: hide the bar when the content fits and scroll
--- one row per wheel step. B and C draw Blizzard's MinimalScrollBar (as used by
+-- one row per wheel step. B, C and D draw Blizzard's MinimalScrollBar (as used by
 -- LegacyChallengeCategoryList) in the same 22px gutter; the template bar stays
 -- functional but invisible.
 function T:Scroll(scroll, step)

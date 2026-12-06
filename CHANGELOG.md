@@ -1,3 +1,7 @@
+# 2.5.0-forever.20
+
+- New window style **D · Clean Forever** (BindCards' look): smooth warm gradients, rounded surfaces, soft gold rim and glow on picked things. Style button or `/res style d`. Needs a game restart the first time (new art).
+
 # 2.4.1-forever.19
 
 - Party sounds in a raid: only your subgroup's hellos, asks and setups count. Same messages; older versions still work.

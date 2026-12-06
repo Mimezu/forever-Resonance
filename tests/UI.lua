@@ -67,6 +67,8 @@ function Methods:SetAlpha(alpha) self.alpha = alpha end
 function Methods:GetParent() return self.parent end
 function Methods:IsEnabled() return self.enabled ~= false end
 function Methods:GetSize() return self:GetWidth(), self:GetHeight() end
+function Methods:GetAlpha() return self.alpha or 1 end
+function Methods:IsObjectType(kind) return self.kind == kind or (kind == "Button" and self.kind == "CheckButton") end
 -- MinimalScrollBar (styles B and C).
 function Methods:RegisterCallback(event, fn, owner) self.callbacks = self.callbacks or {}; self.callbacks[event] = fn end
 function Methods:SetVisibleExtentPercentage(value) self.extent = value end
@@ -149,7 +151,7 @@ MimezuPad = {
     end,
 }
 local function padOf(window) for _, p in ipairs(pads) do if p.window == window then return p end end end
-for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "Theme", "UI", "Options", "Pad", "Party", "Core" }) do
+for _, file in ipairs({ "Model", "API", "BossVoices", "Catalog", "Library", "Audio", "Sharing", "CleanSkin", "Theme", "UI", "Options", "Pad", "Party", "Core" }) do
     assert(loadfile(root .. file .. ".lua"))("Resonance", R)
 end
 R.EventFrame.scripts.OnEvent(nil, "ADDON_LOADED", "Resonance")
@@ -382,7 +384,7 @@ UIref.menu:Hide()
 
 -- Styles rebuild the windows and keep working.
 assert(R.Theme.skin == "A" and UIref.style:GetText() == "Style: A · Classic")
-for _, id in ipairs({ "B", "C", "A" }) do
+for _, id in ipairs({ "B", "C", "D", "A" }) do
     R.UI:SetSkin(id)
     assert(R.DB.skin == id and R.Theme.skin == id and R.UI.main:IsShown(), "style " .. id .. " applies")
     assert(R.UI.style:GetText():find(id .. " ·", 1, true), "style button names " .. id)
@@ -414,6 +416,10 @@ SlashCmdList.RESONANCEFOREVER("style c")
 assert(R.DB.skin == "C" and R.UI.main:IsShown())
 SlashCmdList.RESONANCEFOREVER("style z")
 assert(R.DB.skin == "C", "unknown style is ignored")
+SlashCmdList.RESONANCEFOREVER("style a")
+assert(R.DB.skin == "A")
+SlashCmdList.RESONANCEFOREVER("style d")
+assert(R.DB.skin == "D" and R.UI.style:GetText() == "Style: D · Clean Forever", "/res style d")
 SlashCmdList.RESONANCEFOREVER("style a")
 assert(R.DB.skin == "A")
 -- Toggle key, minimap button and Settings page.

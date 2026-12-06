@@ -1,6 +1,6 @@
 local _, R = ...
 _G.ResonanceForever = R
-R.VERSION = "2.4.1-forever.19"
+R.VERSION = "2.5.0-forever.20"
 R.Moments = { "cast", "casting", "channel" }
 R.MomentLabels = { cast = "Cast", casting = "Casting", channel = "Channeling" }
 

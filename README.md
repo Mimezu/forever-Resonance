@@ -1,6 +1,6 @@
 # Resonance for Forever
 
-Version 2.4.1-forever.19 · client interface 16001
+Version 2.5.0-forever.20 · client interface 16001
 
 Your own sounds on your spells, abilities, mounts and items.
 
@@ -27,7 +27,7 @@ Your own sounds on your spells, abilities, mounts and items.
 |---|---|
 | `/res` | Editor |
 | `/res on`, `/res off` | Sounds on or off |
-| `/res style a\|b\|c` | Window style |
+| `/res style a\|b\|c\|d` | Window style |
 | `/res stop` | Stop sounds |
 | `/res party` | Party sounds status |
 
