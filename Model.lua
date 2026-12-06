@@ -150,6 +150,8 @@ function R:FindCard(spellID)
     if not info then return end
     card.ranks[spellID] = { label = info.rank, mode = info.mode }
     self.BySpell[spellID] = card
+    -- (the new rank joins the setup the party hears)
+    if self.PartyDirty then self:PartyDirty() end
     return card
 end
 

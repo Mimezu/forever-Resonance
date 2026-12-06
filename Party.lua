@@ -31,7 +31,7 @@ local P = {
     mineActive = {},         -- casting / channel -> true: named to the party
     outbox = {},
     active = {},             -- unit -> { casting = { spellID, group }, channel = ... }
-    seen = {}, seenCount = 0,
+    seen = {}, seenOld = {}, seenCount = 0,
     stats = { casts = 0, hidden = 0, heard = 0, far = 0, played = 0, sent = 0, blocked = 0 },
 }
 R.Party = P
@@ -79,6 +79,19 @@ local function Members()
     end
     return out
 end
+
+-- Members as of the last roster change (PartyRoster)
+local known = {}
+-- A member's unit: the roster's, checked; asked again when it is not there (a
+-- message can arrive before the roster event). nil: not in your party / subgroup.
+local function MemberUnit(name)
+    local unit = known[name]
+    if unit and UnitKey(unit) == name then return unit end
+    return Members()[name]
+end
+
+-- A setup hash: 8 hex digits (Hash below)
+local function IsHash(text) return #text == 8 and text:match("^[0-9a-f]+$") ~= nil end
 
 ---------------------------------------------------------------------------
 -- Your setup as text
@@ -141,11 +154,16 @@ local function Hash(text)
     return ("%08x"):format(h)
 end
 
-local mine
+-- stale: something may have changed (any refresh); the text is made again, and
+-- hashed and read back only when it differs.
+local mine, stale
 local function Mine()
-    if not mine then
+    if not mine or stale then
+        stale = nil
         local text = Sharing() and R:PartySetupText() or nil
-        mine = { text = text, hash = text and Hash(text) or "-", spells = text and R.ParsePartySetup(text) or {} }
+        if not (mine and mine.text == text) then
+            mine = { text = text, hash = text and Hash(text) or "-", spells = text and R.ParsePartySetup(text) or {} }
+        end
     end
     return mine
 end
@@ -263,12 +281,14 @@ end
 ---------------------------------------------------------------------------
 -- Party members' sounds
 ---------------------------------------------------------------------------
+local function StopMoment(active, m)
+    if active[m] then R:StopGroup(active[m].group); active[m] = nil end
+end
 local function StopUnit(unit, moment)
     local active = P.active[unit]
     if not active then return end
-    for _, m in ipairs(moment and { moment } or { "casting", "channel" }) do
-        if active[m] then R:StopGroup(active[m].group); active[m] = nil end
-    end
+    if moment then StopMoment(active, moment)
+    else StopMoment(active, "casting"); StopMoment(active, "channel") end
 end
 local function StopEveryone()
     for unit in pairs(P.active) do StopUnit(unit) end
@@ -291,8 +311,9 @@ local function Play(unit, name, spellID, moment, cast)
     if not sounds or #sounds[moment] == 0 then return end
     if cast ~= "" then
         local key = name .. moment .. cast
-        if P.seen[key] then return end
-        if P.seenCount > 200 then P.seen, P.seenCount = {}, 0 end
+        if P.seen[key] or P.seenOld[key] then return end
+        -- (two generations: a cast seen just before the swap is still known)
+        if P.seenCount >= 200 then P.seenOld, P.seen, P.seenCount = P.seen, {}, 0 end
         P.seen[key], P.seenCount = true, P.seenCount + 1
     end
     -- Far away: silent. A range the game keeps hidden plays.
@@ -387,7 +408,7 @@ function R:PartyMessage(prefix, text, chat, sender)
     local kind, a, b, c, d = text:match("^(%a)\t([^\t]*)\t?([^\t]*)\t?([^\t]*)\t?(.*)$")
     if kind == "C" or kind == "X" then
         if not (Hearing() and P.setups[name] and self.Profile and self.Profile.enabled) then return end
-        local unit = Members()[name]
+        local unit = MemberUnit(name)
         if not unit then return end
         if kind == "X" then
             if a == "*" then StopUnit(unit) elseif MOMENT[a] then StopUnit(unit, MOMENT[a]) end
@@ -398,22 +419,25 @@ function R:PartyMessage(prefix, text, chat, sender)
         P.stats.heard = P.stats.heard + 1
         Play(unit, name, spellID, moment, c)
     elseif kind == "H" and a == "1" then
+        -- (in a raid everyone gets it: only your subgroup's count)
+        if not ((b == "-" or IsHash(b)) and MemberUnit(name)) then return end
         P.hashes[name] = b
         P.hearers[name] = d == "1" or nil
         if c == "1" and Sharing() then Hello(false, 1 + math.random() * 2) end
         if b == "-" then
             Forget(name)
-        elseif Hearing() and Members()[name] and not (P.setups[name] and P.setups[name].hash == b) then
+        elseif Hearing() and not (P.setups[name] and P.setups[name].hash == b) then
             Ask(name, b)
         end
     elseif kind == "Q" then
-        if Short(a) ~= P.me or not Sharing() then return end
+        if Short(a) ~= P.me or not Sharing() or not MemberUnit(name) then return end
         P.hearers[name] = true
         if b == Mine().hash then SendSetup(b) else Hello(false) end
     elseif kind == "D" and Hearing() then
         -- (whole numbers only: a chunk "2.5" would leave a hole that table.concat errors on)
         local i, n = b:match("^%d+$") and tonumber(b), c:match("^%d+$") and tonumber(c)
         if not (i and n and n >= 1 and n <= MAX_CHUNKS and i >= 1 and i <= n and #d <= CHUNK) then return end
+        if not (IsHash(a) and MemberUnit(name)) then return end
         if P.setups[name] and P.setups[name].hash == a then return end
         local parts = P.parts[name]
         if not parts or parts.hash ~= a or parts.n ~= n then
@@ -433,18 +457,20 @@ end
 ---------------------------------------------------------------------------
 -- The party changing, your setup changing, the toggles
 ---------------------------------------------------------------------------
-local known = {}
 function R:PartyRoster()
     if not Chat() then
         StopEveryone()
         P.setups, P.parts, P.asked, P.hashes, P.outbox, known = {}, {}, {}, {}, {}, {}
-        P.hearers, P.mineActive = {}, {}
+        P.hearers, P.mineActive, sentAt = {}, {}, {}
         return
     end
     local members, joined, moved = Members(), false, false
     for name in pairs(P.hashes) do
         if not members[name] then Forget(name); P.hashes[name] = nil end
     end
+    for name in pairs(P.setups) do if not members[name] then Forget(name) end end
+    for name in pairs(P.parts) do if not members[name] then P.parts[name] = nil end end
+    for name in pairs(P.asked) do if not members[name] then P.asked[name] = nil end end
     for name in pairs(P.hearers) do if not members[name] then P.hearers[name] = nil end end
     for name, unit in pairs(members) do
         if not known[name] then joined = true end
@@ -460,7 +486,7 @@ end
 -- After an edit: peers hear of a new hash once the edits settle
 local changeDue
 function R:PartyDirty()
-    mine = nil
+    stale = true
     if changeDue or not (Sharing() and Chat() and next(P.hashes)) then return end
     changeDue = true
     After(CHANGE_WAIT, function()

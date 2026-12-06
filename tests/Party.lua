@@ -297,5 +297,73 @@ as(B, function(R)
     R:PartyMessage("ResonanceF", "Q	Bob	x", "WHISPER", "Eve-Elsewhere")
     R:PartyMessage("ResonanceF", "D	abcd	1	2	zz", "WHISPER", "Ann-Elsewhere")
     check(#sent == was and next(R.Party.parts) == nil, "whispers are ignored")
+    -- a hash must be 8 hex digits (a long one made the asking message too long)
+    local hash = R.Party.hashes.Ann
+    R:PartyMessage("ResonanceF", "H\t1\t" .. ("a"):rep(240) .. "\t0\t1", "PARTY", "Ann-Realm")
+    R:PartyMessage("ResonanceF", "D\tnothex!!\t1\t2\tzz", "PARTY", "Ann-Realm")
+    check(R.Party.hashes.Ann == hash and next(R.Party.parts) == nil, "bad hashes are ignored")
 end)
+
+-- Ann's setup is not read again when a refresh changed nothing
+local parse, parses = A.R.ParsePartySetup, 0
+A.R.ParsePartySetup = function(...) parses = parses + 1; return parse(...) end
+as(A, function(R) R:PartyRoster() end)
+as(B, function(R) R:PartyRoster() end)
+run(now + 15)
+check(A.R.Party.hearers.Bob and B.R.Party.setups.Ann, "back in the party")
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB10", 200)
+parses = 0
+as(A, function(R) R:RefreshUI() end)
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB11", 200)
+check(parses == 0, "a refresh with no change: the setup is not read again")
+as(A, function(R) R.Profile.cards[2].config.cast[1].delay = 20; R:Changed() end)
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB12", 200)
+check(parses == 1, "an edit: read again")
+run(now + 15)
+check(B.R.Party.setups.Ann.spells[200].cast[1].delay == 20, "the edit reaches Bob")
+
+-- A raid: Cat is in another subgroup. Everyone gets her messages; only your
+-- subgroup counts. Ann and Bob still hear each other.
+IsInRaid = function() return true end
+local C = client("Cat")
+as(C, function(R)
+    local blink = R:AddAction({ kind = "spell", spellID = 500, name = "Frost Nova", mode = "instant", icon = 1, rank = "" })
+    blink.config.cast[1] = { sound = "file:500", delay = 0, enabled = true }
+    R:Changed()
+    R:SetPartyHear(true)
+    R:PartyRoster()
+end)
+as(A, function(R) R:PartyRoster() end)
+as(B, function(R) R:PartyRoster() end)
+before = #sent
+run(now + 30)
+check(not A.R.Party.hearers.Cat and A.R.Party.hashes.Cat == nil, "another subgroup's hearer: Ann names no casts for her")
+check(B.R.Party.setups.Cat == nil and B.R.Party.hashes.Cat == nil and next(B.R.Party.parts) == nil, "another subgroup's setup is not kept")
+check(C.R.Party.setups.Ann == nil, "nor taken from another subgroup")
+local dFrom = {}
+for i = before + 1, #sent do
+    check(sent[i].chat == "RAID", "raid channel")
+    if sent[i].text:sub(1, 1) == "D" then dFrom[sent[i].from] = true end
+end
+check(not dFrom.Ann, "Ann sends her setup to no one outside her subgroup")
+local was = #sent
+as(A, function(R) R:PartyMessage("ResonanceF", "Q\tAnn\t" .. R.Party.helloHash, "RAID", "Cat Smith-Some Realm") end)
+run(now + 5)
+check(#sent == was, "an ask from another subgroup: nothing sent")
+plays = {}
+as(B, function(R) R:PartyMessage("ResonanceF", "C\tc\t500\tzz", "RAID", "Cat Smith-Some Realm") end)
+check(#plays == 0, "another subgroup's casts: silent")
+own("UNIT_SPELLCAST_SUCCEEDED", "Cast-3-1-0-200-000000AB13", 200)
+run(now + 0.1) -- (its layer waits 20 ms)
+check(#plays == 1 and plays[1].client == "Bob", "Bob still hears Ann in the raid")
+-- Cat joins Bob's subgroup (party2 of each): heard from then on
+A.party.party2, B.party.party2, C.party.party1, C.party.party2 = C, C, A, B
+for _, c in ipairs({ A, B, C }) do as(c, function(R) R:PartyRoster() end) end
+run(now + 30)
+check(B.R.Party.setups.Cat and A.R.Party.hearers.Cat and C.R.Party.setups.Ann, "a new subgroup member is heard")
+-- and leaves it: forgotten, parts and asks too
+A.party.party2, B.party.party2 = nil, nil
+B.R.Party.parts.Cat = { hash = "00000000", n = 2, count = 1, text = {} }
+as(B, function(R) R:PartyRoster() end)
+check(B.R.Party.setups.Cat == nil and B.R.Party.parts.Cat == nil and B.R.Party.asked.Cat == nil, "a member who left the subgroup is forgotten")
 print("PASS: " .. checked .. " party sound checks")
