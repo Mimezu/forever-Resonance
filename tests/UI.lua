@@ -582,5 +582,50 @@ assert(R.DB.party.channel == "Ambience" and R.UI.partyChannel:GetText() == "Ambi
 for _ = 1, 4 do click(R.UI.partyChannel) end
 assert(R.DB.party.channel == "SFX", "and wraps around")
 R.UI.settings:Hide()
-print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page, party rows")
+-- Other characters' actions: dimmed, in a fold at the bottom (folded by default)
+R:AddAction({ kind = "spell", spellID = 777, name = "Charge", ranked = false, mode = "instant", icon = 1 })
+local charge = R.BySpell[777]
+local knownCalls = 0
+IsPlayerSpell = function(id) knownCalls = knownCalls + 1; return id ~= 777 end
+R:ForgetUsable(); R:RefreshUI()
+local fold = R.UI.othersFold
+local function rowOf(card)
+    for _, row in ipairs(R.UI.actionRows) do if row:IsShown() and row.card == card then return row end end
+end
+assert(fold and fold:IsShown() and fold.label:GetText() == "Other characters · 1", "the fold names its count")
+assert(not fold.padSkip and R.DB.othersOpen == nil, "the fold is in the ring, folded by default")
+assert(not rowOf(charge), "a folded action has no row")
+assert(rowOf(R.Profile.cards[1]) and rowOf(R.Profile.cards[1]):GetAlpha() == 1, "usable actions stay bright on top")
+for _, card in ipairs(R.Pad.VisibleCards(R.Profile, "", function(c) return R:CardUsable(c) end, false)) do
+    assert(card ~= charge, "folded: L2 / R2 skip it")
+end
+while mainPad.opts.groups(1, nil) do end
+assert(R.selected ~= charge, "R2 never lands on a folded action")
+local calls = knownCalls
+R:RefreshUI()
+assert(knownCalls == calls, "usable is cached between refreshes")
+fold:Click()
+assert(R.DB.othersOpen == true, "the fold state is account-wide")
+local chargeRow = rowOf(charge)
+assert(chargeRow and chargeRow:GetAlpha() < 1, "open: the action shows, dimmed")
+local _, _, foldY = fold:GetPoint()
+local _, _, rowY = chargeRow:GetPoint()
+assert(rowY < foldY, "under the fold")
+click(chargeRow)
+assert(R.selected == charge and R.UI.title:GetText() == "Charge", "a dimmed action still opens")
+while mainPad.opts.groups(1, nil) do end
+assert(R.selected == charge, "open: R2 reaches it")
+IsPlayerSpell = function() return true end
+R.EventFrame.scripts.OnEvent(nil, "SPELLS_CHANGED")
+for _, fn in ipairs(pendingTimers) do fn() end
+pendingTimers = {}
+assert(not fold:IsShown() and rowOf(charge):GetAlpha() == 1, "learned: back on top")
+IsPlayerSpell = function() error("no spellbook") end
+R:ForgetUsable(); R:RefreshUI()
+assert(not fold:IsShown(), "an erroring API counts as usable")
+IsPlayerSpell = nil
+fold:Click()
+R.selected = nil
+R:RemoveCard(charge)
+print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page, party rows, other characters' fold")
 print("Library entries: " .. #R.Library)

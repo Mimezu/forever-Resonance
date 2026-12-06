@@ -37,6 +37,19 @@ for _, query in ipairs({ "", "fire", "FIRE", "blink", "nothing", "ar" }) do
 end
 check(P.SeveralCards({ sections = { "S" }, cards = {} }, "") == false, "no cards: not several")
 
+-- Other characters' actions: after this character's, only while their fold is open
+local mine = function(card) return card ~= a end
+local own, others = R.SplitCards(profile, "", mine)
+check(#own == 2 and own[1] == b and own[2] == c and #others == 1 and others[1] == a, "split: usable on top, the rest apart")
+own, others = R.SplitCards(profile, "blink", mine)
+check(#own == 1 and #others == 0, "split: the search applies to both")
+cards = P.VisibleCards(profile, "", mine, false)
+check(#cards == 2 and cards[1] == b and cards[2] == c, "a folded action is skipped")
+cards = P.VisibleCards(profile, "", mine, true)
+check(#cards == 3 and cards[3] == a, "an open fold's actions come last")
+check(P.StepCard(P.VisibleCards(profile, "", mine, false), c, 1) == nil, "R2 stops before the fold")
+check(P.SeveralCards(profile, "fire", mine, false) == false and P.SeveralCards(profile, "fire", mine, true) == true, "several cards counts the fold only when open")
+
 -- Menu pages of 9 rows
 check(P.MenuOffset(0, 1, 20) == 9 and P.MenuOffset(9, 1, 20) == 11, "page down, the last page full")
 check(P.MenuOffset(11, 1, 20) == nil, "the last page stays")

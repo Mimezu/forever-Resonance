@@ -648,6 +648,27 @@ function UI:SetSkin(id)
     end
 end
 
+-- The fold at the bottom of the action list: other characters' actions
+function UI:OthersFold()
+    local fold = self.othersFold
+    if fold and fold:GetParent() == self.actionContent then return fold end
+    fold = CreateFrame("Button", nil, self.actionContent)
+    fold:SetSize(LIST_W - 8, 28)
+    R.Theme:Section(fold)
+    fold.sign = fold:CreateTexture(nil, "ARTWORK")
+    fold.sign:SetSize(14, 14)
+    fold.sign:SetPoint("RIGHT", -8, 0)
+    fold.label = text(fold, "", 8, -8, nil, "GameFontDisableSmall")
+    fold.label:SetPoint("TOPRIGHT", -26, -8)
+    singleLine(fold.label)
+    fold:SetScript("OnClick", function()
+        R.DB.othersOpen = not R.DB.othersOpen or nil
+        R:RefreshUI()
+    end)
+    self.othersFold = fold
+    return fold
+end
+
 local EDITOR_PARTS = { "title", "cardEnable", "metadata", "mode", "section", "delete", "perRank", "rank", "resetRank", "inheritance", "editorScroll" }
 local MODE_LABELS = { instant = "Instant", casting = "Cast time", channel = "Channel" }
 function R:RefreshUI()
@@ -661,6 +682,24 @@ function R:RefreshUI()
     local y, rowIndex = 0, 0
     for _, row in ipairs(UI.actionRows) do row:Hide() end
     for _, row in ipairs(UI.sectionRows) do row:Hide() end
+    local mine, others = R.SplitCards(self.Profile, query, function(card) return self:CardUsable(card) end)
+    local function place(card, dimmed)
+        rowIndex = rowIndex + 1
+        local row = UI:ActionRow(rowIndex)
+        local selected = card == self.selected
+        row.card = card
+        row:SetPoint("TOPLEFT", 0, -y)
+        row.icon:SetTexture(card.icon)
+        row.icon:SetDesaturated(dimmed or not card.enabled)
+        row.title:SetText(card.name)
+        row.detail:SetText((card.enabled and "" or "Muted · ") .. (card.kind == "item" and "Item" or card.perRank and "Per-rank sounds" or "Shared sounds"))
+        row.bg:SetShown(selected)
+        if row.accent then row.accent:SetShown(selected) end
+        R.Theme:Select(row, selected)
+        row:SetAlpha(dimmed and 0.45 or 1)
+        row:Show()
+        y = y + ROW_STEP
+    end
     for sectionIndex, section in ipairs(self.Profile.sections) do
         local heading = UI.sectionRows[sectionIndex]
         if not heading then
@@ -681,28 +720,27 @@ function R:RefreshUI()
         heading.label:SetText(section)
         heading:Show()
         y = y + SECTION_STEP
-        for _, card in ipairs(self.Profile.cards) do
-            if card.section == section and R.CardMatches(card, query) then
-                rowIndex = rowIndex + 1
-                local row = UI:ActionRow(rowIndex)
-                local selected = card == self.selected
-                row.card = card
-                row:SetPoint("TOPLEFT", 0, -y)
-                row.icon:SetTexture(card.icon)
-                row.icon:SetDesaturated(not card.enabled)
-                row.title:SetText(card.name)
-                row.detail:SetText((card.enabled and "" or "Muted · ") .. (card.kind == "item" and "Item" or card.perRank and "Per-rank sounds" or "Shared sounds"))
-                row.bg:SetShown(selected)
-                if row.accent then row.accent:SetShown(selected) end
-                R.Theme:Select(row, selected)
-                row:Show()
-                y = y + ROW_STEP
-            end
+        for _, card in ipairs(mine) do
+            if card.section == section then place(card, false) end
+        end
+    end
+    -- Actions this character can't use: dimmed, in a fold at the bottom
+    local fold = UI:OthersFold()
+    fold:SetShown(#others > 0)
+    if #others > 0 then
+        local open = R.DB.othersOpen == true
+        fold:SetPoint("TOPLEFT", 0, -y)
+        fold.label:SetText("Other characters · " .. #others)
+        fold.sign:SetTexture(open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+        y = y + SECTION_STEP
+        if open then
+            for _, card in ipairs(others) do place(card, true) end
         end
     end
     local listWidth = fitScroll(UI.actionScroll, y)
     for _, row in ipairs(UI.actionRows) do row:SetWidth(listWidth) end
     for _, heading in ipairs(UI.sectionRows) do heading:SetWidth(listWidth) end
+    fold:SetWidth(listWidth)
     local card = self.selected
     local hasActions = #self.Profile.cards > 0
     UI.empty:SetShown(card == nil)

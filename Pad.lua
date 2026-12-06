@@ -15,34 +15,20 @@ function Pad.StepDelay(value, dir)
     return math.max(0, math.min(Pad.DELAY_MAX, (tonumber(value) or 0) + dir * Pad.DELAY_STEP))
 end
 
--- The action list's order on screen: sections in order, the search applied
--- (as R:RefreshUI lists them)
-function Pad.VisibleCards(profile, query)
-    query = (query or ""):lower()
-    local out = {}
-    for _, section in ipairs(profile.sections) do
-        for _, card in ipairs(profile.cards) do
-            if card.section == section and R.CardMatches(card, query) then
-                out[#out + 1] = card
-            end
-        end
+-- The action list's order on screen: sections in order, the search applied,
+-- then other characters' actions when their fold is open (as R:RefreshUI
+-- lists them). usable(card) nil: every card is this character's.
+function Pad.VisibleCards(profile, query, usable, open)
+    local mine, others = R.SplitCards(profile, query, usable)
+    if open then
+        for _, card in ipairs(others) do mine[#mine + 1] = card end
     end
-    return out
+    return mine
 end
 
--- Whether more than one card is listed (counted, no list made: runs on every refresh)
-function Pad.SeveralCards(profile, query)
-    query = (query or ""):lower()
-    local n = 0
-    for _, section in ipairs(profile.sections) do
-        for _, card in ipairs(profile.cards) do
-            if card.section == section and R.CardMatches(card, query) then
-                n = n + 1
-                if n > 1 then return true end
-            end
-        end
-    end
-    return false
+-- Whether more than one card is listed
+function Pad.SeveralCards(profile, query, usable, open)
+    return #Pad.VisibleCards(profile, query, usable, open) > 1
 end
 
 -- The next card that way, or nil at the ends (none selected: the first / last)
@@ -208,9 +194,12 @@ local function SelectedRow()
     end
 end
 
+-- (folded rows are skipped: they're hidden)
+local function Usable(card) return R:CardUsable(card) end
+local function OthersOpen() return R.DB and R.DB.othersOpen == true end
 local function StepAction(dir)
-    if dir == nil then return Pad.SeveralCards(R.Profile, UI.search:GetText()) end
-    local cards = Pad.VisibleCards(R.Profile, UI.search:GetText())
+    if dir == nil then return Pad.SeveralCards(R.Profile, UI.search:GetText(), Usable, OthersOpen()) end
+    local cards = Pad.VisibleCards(R.Profile, UI.search:GetText(), Usable, OthersOpen())
     local card = Pad.StepCard(cards, R.selected, dir)
     if not card then return false end
     R.selected, R.selectedRank = card, nil

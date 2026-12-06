@@ -95,6 +95,52 @@ function R:CursorAction()
     return nil, "Drag a spell, active ability, mount, or usable item here. Macros are not supported."
 end
 
+-- Whether this character knows a spell: true, false, or nil when no API can
+-- tell (missing, erroring or secret). Pet spells count as known. (Not "in the
+-- spellbook": that can list spells not learned yet.)
+local function KnownChecks()
+    local book = C_SpellBook or {}
+    return { IsPlayerSpell, IsSpellKnownOrOverridesKnown, book.IsSpellKnown, IsSpellKnown }
+end
+function R:SpellKnown(id)
+    if not self.Safe(id) or type(id) ~= "number" then return nil end
+    local answered
+    for _, check in ipairs(KnownChecks()) do
+        local known = self.Call(check, id)
+        if known == true then return true end
+        if known == false then answered = false end
+    end
+    if self.Call(IsSpellKnown, id, true) == true then return true end
+    return answered
+end
+
+-- Whether this character can use a card. Items, mounts and anything the game
+-- won't tell about count as usable; a spell card is usable when any of its
+-- ranks is known. Cached until the spells or the cards change.
+function R:CardUsable(card)
+    if type(card) ~= "table" or card.kind ~= "spell" then return true end
+    local cache = self.UsableCache
+    if not cache then cache = {}; self.UsableCache = cache end
+    local usable = cache[card]
+    if usable ~= nil then return usable end
+    local answered
+    for id in pairs(card.ranks or {}) do
+        local known = self:SpellKnown(id)
+        if known then usable = true; break end
+        if known == false then answered = true end
+    end
+    if usable == nil and card.spellID and not (card.ranks and card.ranks[card.spellID]) then
+        local known = self:SpellKnown(card.spellID)
+        if known then usable = true elseif known == false then answered = true end
+    end
+    if usable == nil and self.Call(C_MountJournal and C_MountJournal.GetMountFromSpell, card.spellID) then
+        usable = true
+    end
+    if usable == nil then usable = not answered end
+    cache[card] = usable
+    return usable
+end
+
 function R:DiscoverRanks()
     if not self.Profile then return end
     if not (self.RankedNames and next(self.RankedNames)) then return end

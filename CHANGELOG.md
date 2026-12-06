@@ -1,3 +1,7 @@
+# 2.6.0-forever.21
+
+- My actions: actions this character can't use (other classes, talents not taken) go dimmed into **Other characters** at the bottom, folded by default. Click or A opens it; the fold is remembered. They still open for editing.
+
 # 2.5.0-forever.20
 
 - New window style **D · Clean Forever** (BindCards' look): smooth warm gradients, rounded surfaces, soft gold rim and glow on picked things. Style button or `/res style d`. Needs a game restart the first time (new art).

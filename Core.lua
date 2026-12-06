@@ -39,6 +39,10 @@ local function initialize()
         events:RegisterUnitEvent(event, "player")
     end
     events:RegisterEvent("SPELLS_CHANGED")
+    -- (talents change what this character can use; not every client has both)
+    for _, event in ipairs({ "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED" }) do
+        pcall(events.RegisterEvent, events, event)
+    end
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:RegisterEvent("PLAYER_LOGOUT")
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -73,13 +77,17 @@ events:SetScript("OnEvent", function(_, event, ...)
             if UnitFullName("player") then initialize() else events:RegisterEvent("PLAYER_LOGIN") end
         end
     elseif event == "PLAYER_LOGIN" then events:UnregisterEvent(event); initialize()
-    elseif event == "SPELLS_CHANGED" then
+    elseif event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" or event == "CHARACTER_POINTS_CHANGED" then
+        if R.ForgetUsable then R:ForgetUsable() end
         QueueScan()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if R.pendingScan then QueueScan() end
     elseif event == "PLAYER_LOGOUT" then R:SyncActiveSet(); R:StopAll()
     elseif event == "PLAYER_DEAD" then R:StopAll()
     elseif event == "UPDATE_BINDINGS" then R:RefreshKeys()
-    elseif event == "PLAYER_ENTERING_WORLD" then R:StopAll(); QueueScan()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        R:StopAll()
+        if R.ForgetUsable then R:ForgetUsable() end
+        QueueScan()
     else R:OnSpellEvent(event, ...) end
 end)

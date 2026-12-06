@@ -1,6 +1,6 @@
 local _, R = ...
 _G.ResonanceForever = R
-R.VERSION = "2.5.0-forever.20"
+R.VERSION = "2.6.0-forever.21"
 R.Moments = { "cast", "casting", "channel" }
 R.MomentLabels = { cast = "Cast", casting = "Casting", channel = "Channeling" }
 
@@ -14,6 +14,28 @@ end
 -- The action list's search: name or section (query already lower case)
 function R.CardMatches(card, query)
     return query == "" or (card.name .. " " .. card.section):lower():find(query, 1, true) ~= nil
+end
+
+-- The action list in two parts, each in section order with the search applied:
+-- the actions this character can use, and the rest (other characters' actions).
+-- usable(card) nil: every card is this character's.
+function R.SplitCards(profile, query, usable)
+    query = (query or ""):lower()
+    local mine, others = {}, {}
+    for _, section in ipairs(profile.sections) do
+        for _, card in ipairs(profile.cards) do
+            if card.section == section and R.CardMatches(card, query) then
+                local list = (not usable or usable(card)) and mine or others
+                list[#list + 1] = card
+            end
+        end
+    end
+    return mine, others
+end
+
+-- Which cards this character can use is read again on the next look
+function R:ForgetUsable()
+    self.UsableCache = {}
 end
 
 function R.EmptyConfig()
@@ -69,6 +91,7 @@ function R:Reindex()
     self.BySpell, self.ByItem, self.RankedNames = {}, {}, {}
     -- Spells already checked and found to belong to no card; valid until the cards change.
     self.NoCard = {}
+    self.UsableCache = {}
     for _, card in ipairs(self.Profile.cards) do
         if card.kind == "item" then
             self.ByItem[card.itemID] = card
