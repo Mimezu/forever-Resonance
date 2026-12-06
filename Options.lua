@@ -189,7 +189,7 @@ function R:RegisterSettingsPage()
         -- Closing Blizzard's panel from addon code runs the gamepad window manager with
         -- addon taint (pad buttons dead until /reload), so with the pad UI Settings stays
         -- open behind; this window sits above it.
-        if SettingsPanel and SettingsPanel:IsShown() and not GamepadUI() then HideUIPanel(SettingsPanel) end
+        if SettingsPanel and SettingsPanel:IsShown() and not GamepadUI() and not (InCombatLockdown and InCombatLockdown()) then HideUIPanel(SettingsPanel) end
         -- After Settings has finished closing, so its hide can't take the window with it.
         if C_Timer and C_Timer.After then C_Timer.After(0, function() R:OpenUI() end) else R:OpenUI() end
     end)

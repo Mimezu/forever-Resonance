@@ -33,10 +33,14 @@ local function frame(parent, width, height, style, name)
     -- Panel changes can close UISpecialFrames, including while opening the
     -- spellbook to drag an action. Handle Escape locally instead.
     if name then
-        f:EnableKeyboard(true)
-        -- SetPropagateKeyboardInput is blocked for addons in combat.
+        -- SetPropagateKeyboardInput is blocked for addons in combat, and a keyboard-enabled
+        -- frame that cannot propagate swallows every key. So keyboard and propagation are
+        -- switched on together, only out of combat (OnShow tries again).
         local function propagate(self)
-            if not (InCombatLockdown and InCombatLockdown()) then self:SetPropagateKeyboardInput(true) end
+            if not (InCombatLockdown and InCombatLockdown()) then
+                self:EnableKeyboard(true)
+                self:SetPropagateKeyboardInput(true)
+            end
         end
         propagate(f)
         f:SetScript("OnShow", propagate)
