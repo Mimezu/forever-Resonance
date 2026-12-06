@@ -39,7 +39,9 @@ An action shares its sounds across ranks by default. Enable **Customize ranks**,
 
 Ranks are discovered from your spellbook, additional drops, and observed player casts. Future or unavailable ranks aren't guessed. Ranked spells are associated using the client's localized name and rank subtext; unrelated unranked spells are not merged by name. A new discovered rank inherits the shared configuration.
 
-Create sections at the lower left. Move an action with its section selector or drag it onto another action or section heading. Search filters your actions. Removing an action shows **Undo removal** in the footer until another removal or reload.
+**+ Section**, the last row of this character's sections, asks for a name in place. Move an action with its **Section** menu or drag it onto another action or a section heading. A heading's **...**: Rename, Move up, Move down, **Only <character>** / Everyone, Delete. The first section (My actions) can only be renamed; Delete puts a section's actions back in it and never deletes an action. A section marked **Only <character>** plays for that character alone and is not sent to the party; on other characters it folds away under the character's name.
+
+Under this character's sections, the actions it can't use fold away, greyed: one fold per class (**Warrior · 3**; an action's class is its creator's, older actions take their set's) and one per character for Only sections. Each fold opens on its own; the state is account-wide. Search filters your actions. Removing an action shows **Undo removal** in the footer until another removal or reload.
 
 ## Sound sets
 
@@ -49,7 +51,7 @@ Sets are account-wide, by name; each character uses one (kept by character and b
 - **Sets**: every set with **Used by …** / **Unused** and its action count. A selected row: **Use here**, **Duplicate**, **Rename**, **Share** (text to copy), **Delete** (only when no character uses it and new characters don't start on it). **Import** adds pasted text as a new set; it never replaces one.
 - **Safety copies**: the last 8 deleted sets with their time; **Restore as copy** makes a new set and keeps the copy.
 
-Sets carry any class: actions this character can't use fold away under **Other characters**. No specialization or talent-profile switching. Imported data is parsed and validated without executing Lua.
+Sets carry any class: actions this character can't use fold away by class. No specialization or talent-profile switching. Imported data is parsed and validated without executing Lua.
 
 The first login on 2.7.0 moves the old per-character setups: a character with actions gets a set of its own named after it (first name; with the last name when another character shares the first name); a character without actions uses the set with the most actions among this client's characters, shared. The old per-character data stays in the file, unread. Custom sound identifiers travel in the set; custom library labels and favorites remain local.
 

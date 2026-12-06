@@ -105,6 +105,7 @@ function R:ValidateSet(source)
             section = card.section, enabled = card.enabled ~= false, ranked = card.ranked == true,
             mode = mode(card.mode), perRank = card.perRank == true, ranks = {}, overrides = {}, config = config(card.config) }
         if c.kind == "item" then c.itemID = integer(card.itemID); c.ranked = false; c.perRank = false end
+        if card.class ~= nil then c.class = stringValue(card.class, 40) end
         c.key = c.kind .. ":" .. tostring(c.itemID or c.spellID)
         assert(not keys[c.key] and sections[c.section], "Duplicate action or unknown section")
         keys[c.key] = true
@@ -124,6 +125,15 @@ function R:ValidateSet(source)
         assert(c.ranks[c.spellID], "Missing primary rank")
         table.insert(clean.cards, c)
     end
+    -- (a section only one character hears: its character's key)
+    if source.sectionOnly ~= nil then
+        assert(type(source.sectionOnly) == "table", "Invalid sections")
+        for name, key in pairs(source.sectionOnly) do
+            assert(sections[name] and name ~= clean.sections[1], "Invalid sections")
+            clean.sectionOnly = clean.sectionOnly or {}
+            clean.sectionOnly[name] = stringValue(key, 120)
+        end
+    end
     return clean
 end
 
@@ -135,7 +145,8 @@ end
 function R:ExportSet(name)
     local set = self.DB.sets[name or self:CurrentSet()]
     if not set then return nil end
-    return "RESONANCE-FOREVER-1:" .. encode(self.Copy({ version = 1, class = set.class, cards = set.cards, sections = set.sections }))
+    return "RESONANCE-FOREVER-1:" .. encode(self.Copy({ version = 1, class = set.class, cards = set.cards,
+        sections = set.sections, sectionOnly = set.sectionOnly }))
 end
 
 function R:ReadImport(text)

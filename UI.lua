@@ -520,19 +520,23 @@ function UI:CreateMain()
     self.search:SetScript("OnTextChanged", function() R:RefreshUI() end)
     placeholder(self.search, "Search actions…")
     tooltip(self.search, "Filter your actions by name or section.")
-    local listWell = frame(f, LIST_W, 422)
+    -- (the list runs down to the editor's bottom edge; + Section is its last row)
+    local listWell = frame(f, LIST_W, EDITOR_H - 107)
     listWell:SetPoint("TOPLEFT", LEFT, TOP - 107)
     listWell:SetFrameLevel(f:GetFrameLevel())
-    self.actionScroll, self.actionContent = scroll(f, LEFT + 4, TOP - 111, LIST_W - 8, 414, ROW_STEP)
+    self.actionScroll, self.actionContent = scroll(f, LEFT + 4, TOP - 111, LIST_W - 8, EDITOR_H - 115, ROW_STEP)
     self.actionScroll:SetFrameLevel(f:GetFrameLevel() + 3)
-    self.actionRows, self.sectionRows, self.layerRows, self.momentHeaders = {}, {}, {}, {}
-    self.sectionName = edit(f, LEFT, TOP + 25 - EDITOR_H, 156)
-    self.sectionName:SetMaxLetters(48)
-    placeholder(self.sectionName, "New section name")
-    button(f, "+ Section", LEFT + 164, TOP + 25 - EDITOR_H, LIST_W - 164, function()
-        local ok, err = R:AddSection(UI.sectionName:GetText())
-        if ok then UI.sectionName:SetText(""); UI.sectionName:ClearFocus() else R:Status(err) end
-    end)
+    self.actionRows, self.sectionRows, self.foldRows, self.layerRows, self.momentHeaders = {}, {}, {}, {}, {}
+    self.sectionEditing = nil
+    -- One name field, inline: a new section (+ Section) or a renamed one
+    local field = edit(self.actionContent, 0, 0, LIST_W - 8)
+    field:SetMaxLetters(48)
+    field:SetFrameLevel(self.actionScroll:GetFrameLevel() + 6)
+    field:Hide()
+    field:SetScript("OnEnterPressed", function() UI:CommitSectionName() end)
+    field:SetScript("OnEscapePressed", function() UI:CancelSectionName() end)
+    field:SetScript("OnEditFocusLost", function() if UI.sectionEditing then UI:CancelSectionName() end end)
+    self.sectionField = field
 
     -- Editor.
     self.editor = frame(f, EDITOR_W, EDITOR_H)
@@ -562,7 +566,9 @@ function UI:CreateMain()
     tooltip(self.mode, "How this action is cast. Automatic detection reads it from the spell.")
     self.section = button(self.editor, "", col2, -70, 262, function(self)
         local entries = {}
-        for _, section in ipairs(R.Profile.sections) do entries[#entries + 1] = { label = section, value = section } end
+        for _, section in ipairs(R.Profile.sections) do
+            if R:SectionHere(section) then entries[#entries + 1] = { label = section, value = section } end
+        end
         UI:Menu(self, entries, function(value) R.selected.section = value; R:RefreshUI() end, R.selected.section)
     end)
     self.delete = button(self.editor, "Remove action", col3, -70, col3W, function()
@@ -652,10 +658,40 @@ function UI:SetSkin(id)
     end
 end
 
--- The fold at the bottom of the action list: other characters' actions
-function UI:OthersFold()
-    local fold = self.othersFold
-    if fold and fold:GetParent() == self.actionContent then return fold end
+-- The list's rows past the actions: section headings (a "..." menu), the
+-- + Section row, and the folds (other classes' and characters' actions)
+local OPEN_SIGN, SHUT_SIGN = "Interface\\Buttons\\UI-MinusButton-Up", "Interface\\Buttons\\UI-PlusButton-Up"
+
+function UI:SectionRow(index)
+    local heading = self.sectionRows[index]
+    if heading then return heading end
+    heading = CreateFrame("Button", nil, self.actionContent)
+    heading:SetSize(LIST_W - 8, 28)
+    R.Theme:Section(heading)
+    heading.label = text(heading, "", 8, -8, nil, "GameFontNormalSmall")
+    heading.label:SetPoint("TOPRIGHT", -34, -8)
+    singleLine(heading.label)
+    heading.more = button(heading, "...", 0, -3, 28, function(b) UI:SectionMenu(b, heading.section) end)
+    heading.more:SetHeight(22)
+    heading.more:ClearAllPoints()
+    heading.more:SetPoint("RIGHT", -3, 0)
+    tooltip(heading.more, "Section")
+    -- (a card dropped on a heading moves there; a spell from the spellbook joins it)
+    local function drop(self)
+        if UI.dragging then
+            UI.dragging.section = self.section; UI.dragging = nil; R:RefreshUI()
+            return true
+        end
+    end
+    heading:SetScript("OnReceiveDrag", function(self) if not drop(self) then R:DropAction(self.section) end end)
+    heading:SetScript("OnMouseUp", drop)
+    self.sectionRows[index] = heading
+    return heading
+end
+
+function UI:FoldRow(index)
+    local fold = self.foldRows[index]
+    if fold then return fold end
     fold = CreateFrame("Button", nil, self.actionContent)
     fold:SetSize(LIST_W - 8, 28)
     R.Theme:Section(fold)
@@ -665,12 +701,89 @@ function UI:OthersFold()
     fold.label = text(fold, "", 8, -8, nil, "GameFontDisableSmall")
     fold.label:SetPoint("TOPRIGHT", -26, -8)
     singleLine(fold.label)
-    fold:SetScript("OnClick", function()
-        R.DB.othersOpen = not R.DB.othersOpen or nil
+    fold:SetScript("OnClick", function(self)
+        R.DB.folds = type(R.DB.folds) == "table" and R.DB.folds or {}
+        R.DB.folds[self.key] = not R.DB.folds[self.key] or nil
         R:RefreshUI()
     end)
-    self.othersFold = fold
+    self.foldRows[index] = fold
     return fold
+end
+
+function UI:AddSectionRow()
+    if self.addSection and self.addSection:GetParent() == self.actionContent then return self.addSection end
+    local b = CreateFrame("Button", nil, self.actionContent)
+    b:SetSize(LIST_W - 8, 26)
+    b:SetHighlightTexture(WHITE)
+    b:GetHighlightTexture():SetVertexColor(1, 0.8, 0.4, 0.06)
+    b.label = text(b, "+ Section", 8, -7, nil, "GameFontDisableSmall")
+    b:SetScript("OnClick", function() UI:EditSectionName("add") end)
+    self.addSection = b
+    return b
+end
+
+-- The fold open (account-wide, per fold)
+function UI.FoldOpen(key)
+    return type(R.DB.folds) == "table" and R.DB.folds[key] == true
+end
+
+-- The inline name field over a row: "add" (+ Section) or "rename" (a heading)
+function UI:EditSectionName(kind, section, over)
+    self.sectionEditing = { kind = kind, section = section }
+    local field = self.sectionField
+    field:ClearAllPoints()
+    local anchor = over or self.addSection
+    field:SetPoint("TOPLEFT", anchor, "TOPLEFT", 5, -1)
+    field:SetWidth((anchor and anchor:GetWidth() or (LIST_W - 8)) - 5)
+    field:SetText(kind == "rename" and section or "")
+    field:Show()
+    field:SetFocus()
+    field:HighlightText()
+end
+
+function UI:CancelSectionName()
+    self.sectionEditing = nil
+    self.sectionField:Hide()
+    self.sectionField:ClearFocus()
+end
+
+function UI:CommitSectionName()
+    local editing = self.sectionEditing
+    if not editing then return end
+    local name = self.sectionField:GetText()
+    local ok, err
+    if editing.kind == "rename" then ok, err = R:RenameSection(editing.section, name)
+    elseif name:match("%S") then ok, err = R:AddSection(name)
+    else ok = true end
+    if not ok then R:Status(err); return end
+    self:CancelSectionName()
+    R:RefreshUI()
+end
+
+-- A heading's "...": Rename, Move up, Move down, Only <me> / Everyone, Delete
+function UI:SectionMenu(anchor, section)
+    local first = R.Profile.sections[1] == section
+    local entries = { { label = "Rename", value = "rename" } }
+    if not first then
+        if R:CanMoveSection(section, -1) then entries[#entries + 1] = { label = "Move up", value = "up" } end
+        if R:CanMoveSection(section, 1) then entries[#entries + 1] = { label = "Move down", value = "down" } end
+        local only = R:SectionOnly(section)
+        entries[#entries + 1] = only and { label = "Everyone", value = "everyone" }
+            or { label = "Only " .. R:CharacterLabel(R.CharacterKey), value = "only" }
+        entries[#entries + 1] = { label = "|cffff7a5cDelete|r", value = "delete" }
+    end
+    UI:Menu(anchor, entries, function(value)
+        if value == "rename" then
+            for _, heading in ipairs(UI.sectionRows) do
+                if heading:IsShown() and heading.section == section then UI:EditSectionName("rename", section, heading) end
+            end
+        elseif value == "up" or value == "down" then R:MoveSection(section, value == "up" and -1 or 1)
+        elseif value == "only" or value == "everyone" then R:SetSectionOnly(section, value == "only")
+        elseif value == "delete" then
+            local ok, err = R:DeleteSection(section)
+            R:Status(ok and ("Deleted " .. section .. " · actions kept") or err)
+        end
+    end)
 end
 
 local EDITOR_PARTS = { "title", "cardEnable", "metadata", "mode", "section", "delete", "perRank", "rank", "resetRank", "inheritance", "editorScroll" }
@@ -686,7 +799,8 @@ function R:RefreshUI()
     local y, rowIndex = 0, 0
     for _, row in ipairs(UI.actionRows) do row:Hide() end
     for _, row in ipairs(UI.sectionRows) do row:Hide() end
-    local mine, others = R.SplitCards(self.Profile, query, function(card) return self:CardUsable(card) end)
+    for _, row in ipairs(UI.foldRows) do row:Hide() end
+    local mine, folds = self:ListCards(query)
     local function place(card, dimmed)
         rowIndex = rowIndex + 1
         local row = UI:ActionRow(rowIndex)
@@ -704,47 +818,45 @@ function R:RefreshUI()
         row:Show()
         y = y + ROW_STEP
     end
-    for sectionIndex, section in ipairs(self.Profile.sections) do
-        local heading = UI.sectionRows[sectionIndex]
-        if not heading then
-            heading = CreateFrame("Button", nil, UI.actionContent)
-            heading:SetSize(LIST_W - 8, 28)
-            R.Theme:Section(heading)
-            heading.label = text(heading, "", 8, -8, nil, "GameFontNormalSmall")
-            heading.label:SetPoint("TOPRIGHT", -8, -8)
-            singleLine(heading.label)
-            heading:SetScript("OnReceiveDrag", function(self)
-                if UI.dragging then UI.dragging.section = self.section; UI.dragging = nil; R:RefreshUI()
-                else R:DropAction(self.section) end
-            end)
-            UI.sectionRows[sectionIndex] = heading
-        end
-        heading.section = section
-        heading:SetPoint("TOPLEFT", 0, -y)
-        heading.label:SetText(section)
-        heading:Show()
-        y = y + SECTION_STEP
-        for _, card in ipairs(mine) do
-            if card.section == section then place(card, false) end
+    -- This character's sections (everyone's, and its own only)
+    local headingIndex = 0
+    for _, section in ipairs(self.Profile.sections) do
+        if self:SectionHere(section) then
+            headingIndex = headingIndex + 1
+            local heading = UI:SectionRow(headingIndex)
+            heading.section = section
+            heading:SetPoint("TOPLEFT", 0, -y)
+            heading.label:SetText(self:SectionOnly(section) and (section .. "  |cff9e9e9e· Only " .. self:CharacterLabel(self.CharacterKey) .. "|r") or section)
+            heading:Show()
+            y = y + SECTION_STEP
+            for _, card in ipairs(mine) do
+                if card.section == section then place(card, false) end
+            end
         end
     end
-    -- Actions this character can't use: dimmed, in a fold at the bottom
-    local fold = UI:OthersFold()
-    fold:SetShown(#others > 0)
-    if #others > 0 then
-        local open = R.DB.othersOpen == true
-        fold:SetPoint("TOPLEFT", 0, -y)
-        fold.label:SetText("Other characters · " .. #others)
-        fold.sign:SetTexture(open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+    local add = UI:AddSectionRow()
+    add:SetPoint("TOPLEFT", 0, -y)
+    add:Show()
+    y = y + 30
+    -- The rest, dimmed, folded by class or by character (a fold opens on a click)
+    for i, fold in ipairs(folds) do
+        local row = UI:FoldRow(i)
+        local open = UI.FoldOpen(fold.key)
+        row.key = fold.key
+        row:SetPoint("TOPLEFT", 0, -y)
+        row.label:SetText(fold.label .. " · " .. #fold.cards)
+        row.sign:SetTexture(open and OPEN_SIGN or SHUT_SIGN)
+        row:Show()
         y = y + SECTION_STEP
         if open then
-            for _, card in ipairs(others) do place(card, true) end
+            for _, card in ipairs(fold.cards) do place(card, true) end
         end
     end
     local listWidth = fitScroll(UI.actionScroll, y)
     for _, row in ipairs(UI.actionRows) do row:SetWidth(listWidth) end
     for _, heading in ipairs(UI.sectionRows) do heading:SetWidth(listWidth) end
-    fold:SetWidth(listWidth)
+    for _, row in ipairs(UI.foldRows) do row:SetWidth(listWidth) end
+    add:SetWidth(listWidth)
     local card = self.selected
     local hasActions = #self.Profile.cards > 0
     UI.empty:SetShown(card == nil)

@@ -381,8 +381,7 @@ R.UI.library:Hide()
 local UIref = R.UI
 local searchX = select(2, UIref.search:GetPoint())
 assert(searchX - 5 == 28 and searchX + UIref.search:GetWidth() == 276, "search box spans the left column")
-local sectionX = select(2, UIref.sectionName:GetPoint())
-assert(sectionX - 5 == 28, "section field starts on the column edge")
+assert(not UIref.sectionName, "no bottom section field: + Section is a list row")
 assert(select(2, UIref.cardEnable:GetPoint()) + UIref.cardEnable:GetWidth() == 708, "title-row toggle ends on the editor edge")
 assert(select(2, UIref.delete:GetPoint()) + UIref.delete:GetWidth() == 708, "row buttons end on the editor edge")
 assert(UIref.editorScroll.fullWidth == 688, "cards use the same right edge")
@@ -622,18 +621,20 @@ assert(R.DB.party.channel == "Ambience" and R.UI.partyChannel:GetText() == "Ambi
 for _ = 1, 4 do click(R.UI.partyChannel) end
 assert(R.DB.party.channel == "SFX", "and wraps around")
 R.UI.settings:Hide()
--- Other characters' actions: dimmed, in a fold at the bottom (folded by default)
+-- Other classes' actions: dimmed, in a fold per class at the bottom (folded by default)
 R:AddAction({ kind = "spell", spellID = 777, name = "Charge", ranked = false, mode = "instant", icon = 1 })
 local charge = R.BySpell[777]
+assert(charge.class == "MAGE", "a new action remembers its class")
+charge.class = "WARRIOR"
 local knownCalls = 0
 IsPlayerSpell = function(id) knownCalls = knownCalls + 1; return id ~= 777 end
 R:ForgetUsable(); R:RefreshUI()
-local fold = R.UI.othersFold
+local fold = R.UI.foldRows[1]
 local function rowOf(card)
     for _, row in ipairs(R.UI.actionRows) do if row:IsShown() and row.card == card then return row end end
 end
-assert(fold and fold:IsShown() and fold.label:GetText() == "Other characters · 1", "the fold names its count")
-assert(not fold.padSkip and R.DB.othersOpen == nil, "the fold is in the ring, folded by default")
+assert(fold and fold:IsShown() and fold.label:GetText() == "Warrior · 1", "the fold names its class and count")
+assert(not fold.padSkip and not R.UI.FoldOpen("class:WARRIOR"), "the fold is in the ring, folded by default")
 assert(not rowOf(charge), "a folded action has no row")
 assert(rowOf(R.Profile.cards[1]) and rowOf(R.Profile.cards[1]):GetAlpha() == 1, "usable actions stay bright on top")
 for _, card in ipairs(R.Pad.VisibleCards(R.Profile, "", function(c) return R:CardUsable(c) end, false)) do
@@ -645,12 +646,14 @@ local calls = knownCalls
 R:RefreshUI()
 assert(knownCalls == calls, "usable is cached between refreshes")
 fold:Click()
-assert(R.DB.othersOpen == true, "the fold state is account-wide")
+assert(R.DB.folds["class:WARRIOR"] == true, "the fold state is account-wide, per fold")
 local chargeRow = rowOf(charge)
 assert(chargeRow and chargeRow:GetAlpha() < 1, "open: the action shows, dimmed")
 local _, _, foldY = fold:GetPoint()
 local _, _, rowY = chargeRow:GetPoint()
 assert(rowY < foldY, "under the fold")
+local _, _, addY = R.UI.addSection:GetPoint()
+assert(addY > foldY, "+ Section ends this character's sections, above the folds")
 click(chargeRow)
 assert(R.selected == charge and R.UI.title:GetText() == "Charge", "a dimmed action still opens")
 while mainPad.opts.groups(1, nil) do end
@@ -667,5 +670,82 @@ IsPlayerSpell = nil
 fold:Click()
 R.selected = nil
 R:RemoveCard(charge)
-print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page, party rows, other characters' fold")
+
+-- Sections: + Section asks for a name inline; a heading takes dropped actions;
+-- its "..." renames, moves, makes it one character's, deletes (actions kept)
+local function headingOf(section)
+    for _, h in ipairs(R.UI.sectionRows) do if h:IsShown() and h.section == section then return h end end
+end
+local sectionCount = #R.Profile.sections
+click(R.UI.addSection)
+assert(R.UI.sectionField:IsShown() and R.UI.sectionEditing.kind == "add", "+ Section: a name field in the list")
+R.UI.sectionField:SetText("Paladin")
+R.UI.sectionField.scripts.OnEnterPressed(R.UI.sectionField)
+assert(#R.Profile.sections == sectionCount + 1 and R.Profile.sections[#R.Profile.sections] == "Paladin" and not R.UI.sectionField:IsShown(), "added")
+local paladin = headingOf("Paladin")
+assert(paladin and paladin.more:IsShown(), "its heading, with ...")
+local moving = R.Profile.cards[1]
+local homeSection = moving.section
+R.UI.dragging = moving
+paladin.scripts.OnMouseUp(paladin)
+assert(moving.section == "Paladin" and R.UI.dragging == nil, "an action dropped on the heading moves there")
+local menuEntries, menuPick
+R.UI.Menu = function(self, anchor, entries, selected) menuEntries = entries; menuPick = selected end
+local function pick(value) R.UI:SectionMenu(paladin.more, "Paladin"); menuPick(value) end
+R.UI:SectionMenu(paladin.more, "Paladin")
+local labels = {}
+for _, e in ipairs(menuEntries) do labels[#labels + 1] = e.label end
+local joined = table.concat(labels, "|")
+assert(joined:find("Rename", 1, true) and joined:find("Move up", 1, true) and joined:find("Only UITester", 1, true) and joined:find("Delete", 1, true), "the menu: " .. joined)
+assert(not joined:find("Move down", 1, true), "the last: no Move down")
+R.UI:SectionMenu(headingOf(R.Profile.sections[1]).more, R.Profile.sections[1])
+assert(#menuEntries == 1 and menuEntries[1].value == "rename", "the first section: Rename only")
+pick("up")
+assert(R.Profile.sections[#R.Profile.sections - 1] == "Paladin", "Move up")
+pick("down")
+assert(R.Profile.sections[#R.Profile.sections] == "Paladin", "Move down")
+pick("rename")
+assert(R.UI.sectionField:IsShown() and R.UI.sectionField:GetText() == "Paladin", "Rename: the name field over the heading")
+R.UI.sectionField:SetText("Holy")
+R.UI.sectionField.scripts.OnEnterPressed(R.UI.sectionField)
+assert(moving.section == "Holy" and headingOf("Holy"), "renamed: its actions follow")
+paladin = headingOf("Holy")
+local function pickHoly(value) R.UI:SectionMenu(paladin.more, "Holy"); menuPick(value) end
+pickHoly("only")
+assert(R:SectionOnly("Holy") == "UITester-Realm" and headingOf("Holy").label:GetText():find("Only UITester", 1, true), "Only this character")
+-- Another character on the same set: the section folds away under UITester and stays silent
+local plays = 0
+local realPlay = PlaySoundFile
+PlaySoundFile = function(...) plays = plays + 1; return realPlay(...) end
+local solo = R:AddAction({ kind = "spell", spellID = 901, name = "Holy Light", ranked = false, mode = "instant", icon = 1 })
+solo.config.cast[1] = { sound = "file:5", delay = 0, enabled = true }
+solo.section = "Holy"
+R.Profile.enabled = true
+R:OnSpellEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "here-1", 901)
+assert(plays > 0, "it plays for its character")
+local me = R.CharacterKey
+R.DB.characters["Friend-Realm"] = { class = "WARRIOR", enabled = true, set = R:CurrentSet() }
+R:Initialize(R.DB, "Friend-Realm", "WARRIOR"); R:RefreshUI()
+assert(not headingOf("Holy"), "the other character has no such heading")
+local friendFold
+for _, f in ipairs(R.UI.foldRows) do if f:IsShown() and f.key == "char:" .. me then friendFold = f end end
+assert(friendFold and friendFold.label:GetText() == "UITester · 2", "it folds under its character")
+plays = 0
+R:OnSpellEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "there-1", 901)
+assert(plays == 0, "silent for the others")
+assert(not (R:PartySetupText() or ""):find("901", 1, true), "and not shared with the party")
+R:Initialize(R.DB, me, "MAGE"); R:RefreshUI()
+R.DB.characters["Friend-Realm"] = nil
+PlaySoundFile = realPlay
+pickHoly("everyone")
+assert(R:SectionOnly("Holy") == nil, "Everyone")
+pickHoly("delete")
+assert(not headingOf("Holy") and moving.section == R.Profile.sections[1] and #R.Profile.sections == sectionCount, "Delete: actions back in the first section, none lost")
+R.UI.Menu = originalMenu
+moving.section = homeSection
+R.selected = nil
+R:RemoveCard(solo)
+-- The pad: headings stay out of the ring (their ... is in it); + Section is in it
+assert(R.UI.sectionRows[1].padSkip and not R.UI.sectionRows[1].more.padSkip and not R.UI.addSection.padSkip, "pad: ... and + Section in the ring")
+print("PASS: editor construction, rank edits, library, sets, removal/undo, filters, lifecycle, pooled refresh, layout, styles, toggle key, minimap, Settings page, party rows, folds by class and character, sections")
 print("Library entries: " .. #R.Library)

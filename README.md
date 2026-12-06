@@ -1,6 +1,6 @@
 # Resonance for Forever
 
-Version 2.7.0-forever.22 · client interface 16001
+Version 2.8.0-forever.23 · client interface 16001
 
 Your own sounds on your spells, abilities, mounts and items.
 
@@ -16,6 +16,7 @@ Your own sounds on your spells, abilities, mounts and items.
 
 - **Cast**: the spell goes off. **Casting**: with the cast bar. **Channeling**: with the channel bar.
 - **Customize ranks**: a rank gets its own sounds.
+- **Sections**: **+ Section** at the end of the list; drag actions onto a heading; **...** renames, moves, deletes, or makes it **Only** one character's. Other classes' and characters' actions fold away, greyed.
 - **Sound sets**: one set for every character, or one of its own (**Make my own**). Duplicate, rename, share, import; deleted sets keep a safety copy. Edits save as you go.
 - **Style**: A Classic, B Legacy, C Flat (artwork only).
 - **Party sounds**: hear party members' Resonance sounds (**Hear my party**, off by default).

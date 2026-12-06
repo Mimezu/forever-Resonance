@@ -117,6 +117,37 @@ local imported = R:ImportSet(text)
 check(imported == "Imported" and same(sets.Imported.cards, sets.Alberich.cards), "import: a new set, never over one")
 check(R:ImportSet("nonsense") == nil, "bad text: nothing added")
 
+-- Sections: rename, move, one character's only, delete (actions kept), mend
+R.CardUsable = function(self) return self.Profile.class ~= "WARRIOR" end
+R.Changed = function(self) self:Reindex() end
+R:Initialize(db, "Alberich-Noir", "PALADIN")
+check(R:UseSet("Alberich") and R:AddSection("Holy") and R:AddSection("Retri"), "two sections")
+local seal = R.Profile.cards[1]
+seal.section = "Holy"
+check(R:SetSectionOnly("Holy", true) and R:SectionOnly("Holy") == "Alberich-Noir", "Holy: only Alberich")
+check(not R:SetSectionOnly("My actions", true), "the first section is everyone's")
+check(R:CardHere(seal), "Alberich hears it")
+check(R:RenameSection("Holy", "Light") and seal.section == "Light" and R:SectionOnly("Light") == "Alberich-Noir" and R:SectionOnly("Holy") == nil, "rename: actions and Only follow")
+check(R:MoveSection("Retri", -1) and R.Profile.sections[2] == "Retri" and not R:MoveSection("Retri", -1), "move up, never above the first")
+local exportedOnly = R:ReadImport(R:ExportSet("Alberich"))
+check(exportedOnly and exportedOnly.sectionOnly and exportedOnly.sectionOnly.Light == "Alberich-Noir", "Only travels in a shared set")
+R:Initialize(db, "Mime-Silverstring", "WARRIOR")
+check(R:UseSet("Alberich") and not R:CardHere(seal) and not R:SectionHere("Light"), "Mime: not hers")
+local mineCards, foldList = R:ListCards("")
+local inMine = false
+for _, c in ipairs(mineCards) do if c == seal then inMine = true end end
+check(not inMine and foldList[#foldList].key == "char:Alberich-Noir" and foldList[#foldList].label == "Alberich", "it folds under Alberich")
+check(foldList[1].key == "class:PALADIN" and foldList[1].label == "Paladin", "the set's other cards fold by their class (the set's when unknown)")
+check(not R:MoveSection("Retri", 1), "Mime can't move past a section she doesn't see")
+R:Initialize(db, "Alberich-Noir", "PALADIN")
+local before = #R.Profile.cards
+check(R:DeleteSection("Light") and seal.section == "My actions" and #R.Profile.cards == before and R:SectionOnly("Light") == nil, "delete: actions back in My actions, none lost")
+check(not R:DeleteSection("My actions"), "the first section stays")
+sets.Alberich.cards[2].section = "Gone"
+sets.Alberich.sectionOnly = { Gone = "x", ["My actions"] = "y" }
+R:Initialize(db, "Alberich-Noir", "PALADIN")
+check(sets.Alberich.cards[2].section == "My actions" and sets.Alberich.sectionOnly == nil, "load mends lost sections: no action lost")
+
 -- A brand-new account: one empty shared set
 R:Initialize({}, "First-One", "MAGE")
 check(R:CurrentSet() == "Shared" and #R.Profile.cards == 0 and R.Profile.sections[1] == "My actions", "a new account: one empty shared set")

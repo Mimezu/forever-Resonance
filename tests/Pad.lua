@@ -50,6 +50,22 @@ check(#cards == 3 and cards[3] == a, "an open fold's actions come last")
 check(P.StepCard(P.VisibleCards(profile, "", mine, false), c, 1) == nil, "R2 stops before the fold")
 check(P.SeveralCards(profile, "fire", mine, false) == false and P.SeveralCards(profile, "fire", mine, true) == true, "several cards counts the fold only when open")
 
+-- Folds: one per class or character, in rank then label order; each opens alone
+local w1 = { name = "Charge", section = "Fire", class = "WARRIOR" }
+local d1 = { name = "Wrath", section = "Arcane", class = "DRUID" }
+local w2 = { name = "Rend", section = "Arcane", class = "WARRIOR" }
+local folded = { sections = { "Arcane", "Fire" }, cards = { a, w1, d1, w2 } }
+local isMine = function(card) return card == a end
+local foldOf = function(card) return "class:" .. card.class, card.class == "DRUID" and "Druid" or "Warrior", 0 end
+local folds = R.Folds({ w2, d1, w1 }, foldOf)
+check(#folds == 2 and folds[1].label == "Druid" and folds[2].label == "Warrior" and #folds[2].cards == 2, "folds by class, A to Z")
+check(R.Folds({ w1 }, function() return "char:x", "Alberich", 1 end)[1].rank == 1, "a character's fold")
+check(#R.Folds({ w1, d1 }, nil) == 1 and R.Folds({ w1 }, nil)[1].label == "Other characters", "no grouping: one fold")
+cards = P.VisibleCards(folded, "", isMine, function(key) return key == "class:WARRIOR" end, foldOf)
+check(#cards == 3 and cards[1] == a and cards[2] == w2 and cards[3] == w1, "only the open fold's actions, in section order")
+cards = P.VisibleCards(folded, "", isMine, function() return false end, foldOf)
+check(#cards == 1, "all folded: only this character's")
+
 -- Menu pages of 9 rows
 check(P.MenuOffset(0, 1, 20) == 9 and P.MenuOffset(9, 1, 20) == 11, "page down, the last page full")
 check(P.MenuOffset(11, 1, 20) == nil, "the last page stays")

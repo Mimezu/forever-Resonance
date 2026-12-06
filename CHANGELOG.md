@@ -1,3 +1,10 @@
+# 2.8.0-forever.23
+
+- Sections: **+ Section** is the list's last row and asks for the name in place (the bottom field is gone). Each heading has **...**: Rename, Move up, Move down, **Only <character>** / Everyone, Delete. Delete puts its actions back in the first section; no action is ever deleted. Drop an action on a heading to move it; the editor's **Section** menu does the same (pad).
+- **Only <character>**: that section's actions play for that character alone (and only its sounds go to the party); on the others they fold away under the character's name. Character-specific sounds inside one shared set.
+- Folds: one per other class (**Warrior · 3**) and per character (**Alberich · 2**), greyed, each opened on its own (remembered). Replaces the single **Other characters** fold. New actions remember their class; older ones take their set's.
+- Loading mends sections: an action whose section is gone joins the first section, never lost.
+
 # 2.7.0-forever.22
 
 - **Sound sets**, redesigned: sets are account-wide. **This character** shows the set it uses, a picker, **Shared with …** and **Make my own**; **New characters** picks the set new characters start on. Every set lists who uses it; a selected row offers **Use here**, **Duplicate**, **Rename**, **Share**, and **Delete** (only when no one uses it). **Import** adds a pasted set as a new one, never over another.

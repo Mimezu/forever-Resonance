@@ -115,7 +115,7 @@ function R:PartySetupText()
     if not (self.Profile and self.Profile.enabled) then return nil end
     local entries = {}
     for _, card in ipairs(self.Profile.cards) do
-        if card.enabled then
+        if card.enabled and (not self.CardHere or self:CardHere(card)) then
             local byText = {}
             for id in pairs(card.ranks) do
                 local config, mode = self:GetConfig(card, id), self:GetMode(card, id)

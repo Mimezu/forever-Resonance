@@ -145,7 +145,8 @@ function R:OnSpellEvent(event, unit, guid, spellID)
     end
     if not self.Profile.enabled then return end
     local card = self:FindCard(spellID)
-    if not card or not card.enabled then return end
+    -- (another character's section: not this character's sounds)
+    if not card or not card.enabled or (self.CardHere and not self:CardHere(card)) then return end
     local moment
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if guid and self.seenSuccess[guid] then return end
