@@ -58,7 +58,7 @@ R.build = "test:1"
 R.SoundCatalog = { { id = 1, label = "Spark", category = "fire" }, { id = 1, label = "Duplicate", category = "fire" } }
 R:BuildLibrary()
 check(#R.Library == 1, "library deduplicates identifiers")
-check(#R.Profile.cards == 0 and next(R.Profile.sets) == nil, "empty start, no presets")
+check(#R.Profile.cards == 0 and R:CurrentSet() == "Shared" and #R:SetNames() == 1, "empty start: one empty shared set, no presets")
 local fire = R:AddAction(R:SpellInfo(100))
 check(fire and #fire.config.cast == 0 and #fire.config.casting == 0, "new actions are silent")
 check(R:GetMode(fire) == "casting", "cast time detected")
@@ -161,17 +161,15 @@ check(#R:SoundResults("custom", "custom", true, true) == 0, "sound checks scoped
 local exported = R:ExportSet()
 local imported, errorText = R:ReadImport(exported)
 check(imported and #imported.cards == 4, errorText or "export/import round trip")
-check(R:SaveSet("My set"), "save personal snapshot")
+local copyName = R:ImportSet(exported)
+check(copyName == "Imported" and R:CurrentSet() == "Shared", "an import is a new set; the one in use stays")
+check(#R.DB.sets.Imported.cards == 4 and R.DB.sets.Imported.cards[1] ~= fire, "the import is its own copy")
+check(R:ImportSet(exported) == "Imported 2", "a second import never replaces the first")
 fire.config.cast[1].sound = "file:99"
-check(R.Profile.sets["My set"].cards[1].config.cast[1].sound == "file:99", "active named set autosaves edits")
-check(R:SaveSet("Second set"), "save as switches the active set")
-fire.config.cast[1].sound = "file:98"
-check(R.Profile.sets["My set"].cards[1].config.cast[1].sound == "file:99", "save as preserves the previous set independently")
-check(R.Profile.sets["Second set"].cards[1].config.cast[1].sound == "file:98", "save as activates autosave for the new set")
-check(R:ApplySet(imported), "load a validated set")
-check(R.Profile.sets["Before last load"].cards[1].config.cast[1].sound == "file:98", "loading preserves previous setup")
+check(R.DB.sets.Shared.cards[1].config.cast[1].sound == "file:99", "edits are the set's (autosave)")
+check(R.DB.sets.Imported.cards[1].config.cast[1].sound ~= "file:99", "edits cannot leak across sets")
 local wrong = R.Copy(imported); wrong.class = "DRUID"
-check(not pcall(function() R:ValidateSet(wrong) end), "cross-class imports rejected")
+check(pcall(function() R:ValidateSet(wrong) end), "another class's set imports (its actions fold away)")
 wrong = R.Copy(imported); wrong.cards[1].config.cast[1].delay = -1
 check(not pcall(function() R:ValidateSet(wrong) end), "invalid delays rejected")
 check(R:ReadImport("RESONANCE-FOREVER-1:" .. string.rep("{S1:x", 100)) == nil, "deep malformed data rejected")
@@ -180,30 +178,28 @@ check(R:ReadImport(exported .. "junk") == nil, "trailing data rejected")
 check(R:ReadImport(exported:sub(1, #exported - 4)) == nil, "truncated data rejected")
 local sameDB = R.DB
 R:Initialize(sameDB, "Other-Realm", "MAGE")
-check(#R.Profile.cards == 0, "separate character setup")
+check(R:CurrentSet() == "Shared" and #R.Profile.cards == 4, "a new character starts on the shared set")
+check(R.Profile.cards == sameDB.sets.Shared.cards, "the same tables: one setup for both")
 R:Initialize(sameDB, "Tester-Realm", "MAGE")
 check(#R.Profile.cards == 4, "setup survives database reload")
-check(R:ApplySet(R.Profile.sets["My set"], "My set"), "load named set activates autosave")
+check(R:UseSet("Imported"), "switch to another set")
 local liveCard = R.Profile.cards[1]
 liveCard.config.cast[1].delay = 275
 liveCard.enabled = false
 liveCard.perRank = true
 R:GetConfig(liveCard, 101, true).cast[1].sound = "kit:42"
-check(R.Profile.sets["My set"].cards[1].config.cast[1].delay == 275, "delay edits autosave immediately without focus loss")
+check(R.DB.sets.Imported.cards[1].config.cast[1].delay == 275, "delay edits autosave immediately without focus loss")
 -- Copy simulates SavedVariables serialization losing shared table identity.
 local disk = R.Copy(R.DB)
 R:Initialize(disk, "Tester-Realm", "MAGE")
-check(R.Profile.activeSetName == "My set" and not R.Profile.cards[1].enabled, "reload preserves active set and action state")
+check(R:CurrentSet() == "Imported" and not R.Profile.cards[1].enabled, "reload keeps the set in use and action state")
 check(R.Profile.cards[1].overrides[101].cast[1].sound == "kit:42", "reload preserves rank overrides")
-check(R.Profile.cards == R.Profile.sets["My set"].cards, "reload rebinds active set to authoritative working data")
+check(R.Profile.cards == R.DB.sets.Imported.cards, "reload reads the set's own tables")
 R.Profile.cards[1].config.cast[1].delay = 350
-check(R.Profile.sets["My set"].cards[1].config.cast[1].delay == 350, "autosave remains live after reload")
-check(R:ApplySet(R.Profile.sets["Second set"], "Second set"), "switch to another named set")
-check(R.Profile.sets["My set"].cards[1].config.cast[1].delay == 350, "switching preserves latest edits in previous set")
-R.Profile.cards[1].config.cast[1].delay = 450
-check(R.Profile.sets["My set"].cards[1].config.cast[1].delay == 350, "edits cannot leak across sets")
-check(R:ApplySet(R.Profile.sets["Before last load"], "Before last load"), "backup can be restored")
-check(R.Profile.activeSetName == nil, "recovery backup is not a live editable set")
+check(R.DB.sets.Imported.cards[1].config.cast[1].delay == 350, "autosave remains live after reload")
+check(R:UseSet("Shared"), "back to the shared set")
+check(R.DB.sets.Imported.cards[1].config.cast[1].delay == 350, "switching keeps the other set's edits")
+check(not rawget(R.DB.characters["Tester-Realm"], "cards"), "a character never stores a set's actions")
 -- Casting spells that belong to no action must not build tooltip data.
 spells[600] = { name = "Frost Nova", rank = "Rank 1", cast = 0 }
 local tooltipCalls, realTooltip = 0, C_TooltipInfo.GetSpellByID
@@ -217,5 +213,7 @@ C_TooltipInfo.GetSpellByID = realTooltip
 R:Initialize({ characters = { ["Odd-One"] = { cards = {}, sections = {} } } }, "Odd-One", "MAGE")
 check(R.Profile.sections[1] == "My actions" and R.Profile.enabled == true, "a profile with no sections gets one, and sounds on")
 R:Initialize({ characters = { ["Off-One"] = { cards = {}, sections = { "Mine" }, enabled = false } } }, "Off-One", "MAGE")
-check(R.Profile.enabled == false and R.Profile.sections[1] == "Mine", "sounds off and own sections stay")
+check(R.Profile.enabled == false, "sounds off stays")
+R:Initialize({ sets = { Mended = { cards = {}, sections = {} } }, shared = "Mended", setsMigrated = 1 }, "New-One", "MAGE")
+check(R:CurrentSet() == "Mended" and R.Profile.sections[1] == "My actions", "a set with no sections gets one")
 print("PASS: " .. checked .. " Resonance behavior checks")

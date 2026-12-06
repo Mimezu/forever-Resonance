@@ -1,6 +1,6 @@
 # Resonance for Forever
 
-Version 2.6.0-forever.21 · client interface 16001
+Version 2.7.0-forever.22 · client interface 16001
 
 Your own sounds on your spells, abilities, mounts and items.
 
@@ -16,7 +16,7 @@ Your own sounds on your spells, abilities, mounts and items.
 
 - **Cast**: the spell goes off. **Casting**: with the cast bar. **Channeling**: with the channel bar.
 - **Customize ranks**: a rank gets its own sounds.
-- **Sound sets**: save, load, export, import. Edits save as you go.
+- **Sound sets**: one set for every character, or one of its own (**Make my own**). Duplicate, rename, share, import; deleted sets keep a safety copy. Edits save as you go.
 - **Style**: A Classic, B Legacy, C Flat (artwork only).
 - **Party sounds**: hear party members' Resonance sounds (**Hear my party**, off by default).
 - Pad: d-pad moves, A picks, B backs out ([docs/PAD.md](docs/PAD.md)).
@@ -33,11 +33,11 @@ Your own sounds on your spells, abilities, mounts and items.
 
 ## Data
 
-`ResonanceForeverDB`, account-wide, per character.
+`ResonanceForeverDB`, account-wide: the sets, and which one each character uses.
 
 ## Test
 
-From the client root, `lua5.1 Interface/AddOns/Resonance/tests/<Behavior|UI|Scheduler|Party|Pad>.lua`.
+From the client root, `lua5.1 Interface/AddOns/Resonance/tests/<Behavior|UI|Sets|Scheduler|Party|Pad>.lua`.
 
 ## More
 

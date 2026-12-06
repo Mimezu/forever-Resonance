@@ -1,3 +1,11 @@
+# 2.7.0-forever.22
+
+- **Sound sets**, redesigned: sets are account-wide. **This character** shows the set it uses, a picker, **Shared with …** and **Make my own**; **New characters** picks the set new characters start on. Every set lists who uses it; a selected row offers **Use here**, **Duplicate**, **Rename**, **Share**, and **Delete** (only when no one uses it). **Import** adds a pasted set as a new one, never over another.
+- One set for all characters: actions a character can't use fold away in its editor. Edits on any character change the shared set.
+- **Safety copies**: a deleted set is kept (last 8, with time); **Restore as copy**.
+- Move: each character with actions gets a set named after it (with the last name when first names repeat); characters without actions use the set with the most actions (today Alberich's), shared. The old per-character data stays in the file untouched. The choice is kept by character GUID too.
+- Sets of another class import (their actions fold away).
+
 # 2.6.0-forever.21
 
 - My actions: actions this character can't use (other classes, talents not taken) go dimmed into **Other characters** at the bottom, folded by default. Click or A opens it; the fold is remembered. They still open for editing.

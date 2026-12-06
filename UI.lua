@@ -213,14 +213,18 @@ function UI:Menu(anchor, entries, selected, current, above)
     m:Show()
 end
 
--- Footer line: a transient message for a few seconds, otherwise the active profile.
+-- Footer line: a transient message for a few seconds, otherwise the set in use.
+function R:FooterLine()
+    local shared = UI.SharedBadge and UI.SharedBadge()
+    return "Sound set: " .. (self:CurrentSet() or "") .. (shared and ("  ·  " .. shared) or "")
+end
 function UI:UpdateFooter()
     if not self.status then return end
     if self.message then
         self.status:SetText(self.message)
         self.status:SetTextColor(1, 1, 1)
     else
-        self.status:SetText("Active profile: “" .. (R.Profile.activeSetName or "Default") .. "” · Save updates this profile · Autosave on")
+        self.status:SetText(R:FooterLine())
         self.status:SetTextColor(R.Theme:Color("muted"))
     end
 end
@@ -1042,15 +1046,424 @@ function UI:OpenLibrary(callback)
     self:RefreshLibrary()
 end
 
-function UI:RefreshSetIdentity()
-    local name = R.Profile.activeSetName or "Default"
-    self.setName:SetText(name)
-    self.activeSetLabel:SetText("Active profile: “" .. name .. "” · Save updates this profile · Autosave on")
-    self:UpdateFooter()
+-- Sound sets: what this character uses, every set with the characters on it,
+-- and the safety copies. (GamepadCompanion's Profiles page, one kind.)
+--
+--  Left (28..328)                  Right (344..920)
+--  This character                  Sets                       ‹ 1/2 ›  Import
+--    Alberich  Paladin               Alberich   In use here
+--    Sound set [Alberich]            Used by Alberich, Mime · 6 actions
+--    Shared with Mime  Make my own   Mime copy             Use here Duplicate Rename Share Delete
+--    New characters [Alberich]       Unused · 4 actions
+--  Safety copies
+--    Mime · deleted · 3 h  Restore as copy
+--
+-- A row selected shows its actions in the row: Use here, Duplicate, Rename,
+-- Share, and Delete only when no character uses it (nor new characters).
+-- Rename, Share and Import open a sheet over the list. Pad: rows and buttons
+-- are in the ring; A on a row opens its actions, B closes them (or the sheet).
+local SETS_W, SETS_H = 940, 600
+local SETS_LW, SETS_RX = 300, 344
+local SETS_RW = SETS_W - 20 - SETS_RX     -- 576: ends on 920
+local SETS_BOTTOM = SETS_H - 48           -- content ends at -552
+local SET_ROWS, SET_ROW_STEP, SET_ROW_H = 8, 50, 46
+local KEPT_ROWS, KEPT_STEP = 4, 44
+local WARN = "|cffff7a5c"
+local SET_ACTIONS = {
+    { key = "use", label = "Use here", w = 80 },
+    { key = "duplicate", label = "Duplicate", w = 84 },
+    { key = "rename", label = "Rename", w = 72 },
+    { key = "share", label = "Share", w = 62 },
+    { key = "delete", label = WARN .. "Delete|r", w = 64 },
+}
+local KEPT_WHY = { deleted = "deleted" }
+
+local function classHex(class)
+    local c = class and type(RAID_CLASS_COLORS) == "table" and RAID_CLASS_COLORS[class]
+    if type(c) ~= "table" then return nil end
+    if type(c.colorStr) == "string" then return c.colorStr end
+    if type(c.r) ~= "number" then return nil end
+    return string.format("ff%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5), math.floor(c.b * 255 + 0.5))
+end
+local function classColored(name, class)
+    local hex = classHex(class)
+    return hex and ("|c" .. hex .. name .. "|r") or name
+end
+function UI.ClassName(class)
+    local names = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE or nil
+    if names and type(names[class]) == "string" then return names[class] end
+    if type(class) ~= "string" then return "" end
+    return class:sub(1, 1) .. class:sub(2):lower()
 end
 
--- Sound sets grid: content 28..820.
-local SETS_W, SETS_H, SETS_RIGHT = 840, 508, 820
+-- "Used by Alberich, Mime" (three names, then +n), else "New characters" or "Unused"
+function UI.UsedBy(name)
+    local users = R:SetUsers(name)
+    if #users == 0 then return R.DB.shared == name and "New characters" or "Unused" end
+    local parts = {}
+    for i = 1, math.min(3, #users) do parts[i] = classColored(users[i].name, users[i].class) end
+    local s = "Used by " .. table.concat(parts, ", ")
+    if #users > 3 then s = s .. " +" .. (#users - 3) end
+    return s
+end
+
+-- The badge: "Shared with Mime" (two names at most), "Shared · 3"; nil: its own
+function UI.SharedBadge()
+    local others = R:SharedWith()
+    if #others == 0 then return nil end
+    if #others > 2 then return "Shared · " .. #others end
+    return "Shared with " .. table.concat(others, ", ")
+end
+
+-- What a set's row offers: Use here unless in use here; Delete only when unused
+function UI.SetActionsFor(name)
+    local here = R:CurrentSet() == name
+    return { use = not here, duplicate = true, rename = true, share = true, delete = not R:SetInUse(name) }
+end
+
+local function ago(at)
+    local s = math.max(0, (type(time) == "function" and time() or (os and os.time and os.time()) or 0) - (tonumber(at) or 0))
+    if s < 60 then return "now" end
+    if s < 3600 then return math.floor(s / 60) .. " min" end
+    if s < 86400 then return math.floor(s / 3600) .. " h" end
+    return math.floor(s / 86400) .. " d"
+end
+
+local function setsSay(text, warn)
+    if UI.setStatus then UI.setStatus:SetText(warn and (WARN .. text .. "|r") or (text or "")) end
+end
+
+-- The page that shows a name, the name selected
+local function showSet(name)
+    for i, n in ipairs(R:SetNames()) do
+        if n == name then UI.setsPage = math.floor((i - 1) / SET_ROWS) + 1 end
+    end
+end
+
+---------------------------------------------------------------------------
+-- The actions (the window's buttons, and the tests' way in)
+---------------------------------------------------------------------------
+function UI:UseSet(name)
+    local ok, err = R:UseSet(name)
+    setsSay(ok and ("Using " .. name) or err, not ok)
+    self:RefreshSets()
+    return ok
+end
+
+function UI:MakeOwnSet()
+    local made, err = R:MakeOwnSet()
+    if made then self.setsSelected = nil; showSet(made) end
+    setsSay(made and ("Made: " .. made) or err, not made)
+    self:RefreshSets()
+    return made
+end
+
+function UI:DuplicateSet(name)
+    local made, err = R:DuplicateSet(name)
+    if made then self.setsSelected = made; showSet(made) end
+    setsSay(made and ("Made: " .. made) or err, not made)
+    self:RefreshSets()
+    return made
+end
+
+function UI:RenameSet(old, new)
+    local ok, err = R:RenameSet(old, new)
+    if ok then
+        local name = R.SetNameOf(new)
+        if self.setsSelected == old then self.setsSelected = name end
+        showSet(name)
+        setsSay("Renamed")
+        self:RefreshSets()
+        R:RefreshUI()
+    else setsSay(err, true) end
+    return ok
+end
+
+function UI:DeleteSet(name)
+    local ok, err = R:DeleteSet(name)
+    if ok and self.setsSelected == name then self.setsSelected = nil end
+    setsSay(ok and "Deleted · safety copy kept" or err, not ok)
+    self:RefreshSets()
+    return ok
+end
+
+function UI:RestoreSet(index)
+    local made, err = R:RestoreKept(index)
+    if made then self.setsSelected = made; showSet(made) end
+    setsSay(made and ("Made: " .. made) or err, not made)
+    self:RefreshSets()
+    return made
+end
+
+function UI:ImportSet(text)
+    local made, err = R:ImportSet(text)
+    if made then self.setsSelected = made; showSet(made) end
+    setsSay(made and ("Added: " .. made) or err, not made)
+    self:RefreshSets()
+    return made
+end
+
+function UI:SetShared(name)
+    local ok, err = R:SetShared(name)
+    setsSay(ok and ("New characters: " .. name) or err, not ok)
+    self:RefreshSets()
+    return ok
+end
+
+-- The pad's ring on a control (Pad.lua sets setsPadFocus)
+local function setsFocus(control)
+    if control and UI.setsPadFocus then UI.setsPadFocus(control) end
+end
+
+function UI:SelectSet(name)
+    self.setsLastRow = name
+    if self.setsSelected == name then self.setsSelected = nil else self.setsSelected = name end
+    self:RefreshSets()
+    if self.setsSelected == name then
+        for _, row in ipairs(self.setRows) do
+            if row.name == name then
+                for _, a in ipairs(SET_ACTIONS) do
+                    local b = row.actions[a.key]
+                    if b:IsShown() then setsFocus(b); return end
+                end
+            end
+        end
+    end
+end
+
+-- B: the sheet closes, else the open actions; true when something closed
+function UI:SetsBack()
+    if self.setSheet and self.setSheet:IsShown() then
+        self:CloseSetSheet()
+        return true
+    end
+    if not self.setsSelected then return false end
+    local name = self.setsSelected
+    self.setsSelected = nil
+    self:RefreshSets()
+    for _, row in ipairs(self.setRows) do if row.name == name and row:IsShown() then setsFocus(row) end end
+    return true
+end
+
+---------------------------------------------------------------------------
+-- The sheet over the list: Rename (a name), Share (text to copy), Import (paste)
+---------------------------------------------------------------------------
+function UI:OpenSetSheet(kind, name)
+    local sheet = self.setSheet
+    sheet.kind, sheet.name = kind, name
+    self.setListCard:Hide()
+    sheet:Show()
+    local rename = kind == "rename"
+    sheet.title:SetText(kind == "rename" and ("Rename " .. name) or kind == "share" and ("Share " .. name) or "Import")
+    sheet.nameField:SetShown(rename)
+    sheet.box:SetShown(not rename)
+    sheet.confirm:SetShown(kind ~= "share")
+    sheet.confirm:SetText(rename and "Rename" or "Add")
+    sheet.cancel:SetText(kind == "share" and "Done" or "Cancel")
+    if rename then
+        sheet.nameField:SetText(name)
+        sheet.nameField:SetFocus()
+        sheet.nameField:HighlightText()
+    elseif kind == "share" then
+        sheet.text:SetText(R:ExportSet(name) or "")
+        sheet.text:SetFocus()
+        sheet.text:HighlightText()
+    else
+        sheet.text:SetText("")
+        sheet.text:SetFocus()
+    end
+    setsFocus(kind == "share" and sheet.cancel or sheet.confirm)
+end
+
+function UI:CloseSetSheet()
+    local sheet = self.setSheet
+    if not sheet then return end
+    sheet.nameField:ClearFocus()
+    sheet.text:ClearFocus()
+    sheet:Hide()
+    self.setListCard:Show()
+    self:RefreshSets()
+    for _, row in ipairs(self.setRows) do
+        if row.name == sheet.name and row:IsShown() then setsFocus(row.actions.use:IsShown() and row.actions.use or row) end
+    end
+end
+
+function UI:ConfirmSetSheet()
+    local sheet = self.setSheet
+    if sheet.kind == "rename" then
+        if self:RenameSet(sheet.name, sheet.nameField:GetText()) then sheet.name = R.SetNameOf(sheet.nameField:GetText()); self:CloseSetSheet() end
+    elseif sheet.kind == "import" then
+        local made = self:ImportSet(sheet.text:GetText())
+        if made then sheet.name = made; self:CloseSetSheet() end
+    else
+        self:CloseSetSheet()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Building (once, on first open)
+---------------------------------------------------------------------------
+-- A button that opens a picker, its name left aligned
+local function plate(parent, x, y, width, callback)
+    local b = button(parent, "", x, y, width, callback)
+    b:GetFontString():SetJustifyH("LEFT")
+    return b
+end
+
+local function setNameEntries()
+    local entries = {}
+    for _, name in ipairs(R:SetNames()) do entries[#entries + 1] = { label = name, value = name } end
+    return entries
+end
+
+function UI:BuildSetsMine(f)
+    local card = frame(f, SETS_LW, 220)
+    card:SetPoint("TOPLEFT", LEFT, TOP)
+    local inner = SETS_LW - 28
+    text(card, "This character", 14, -14, inner, "GameFontNormal")
+    self.setWho = text(card, "", 14, -38, inner)
+    singleLine(self.setWho)
+    text(card, "Sound set", 14, -66, inner, "GameFontDisableSmall")
+    self.setPicker = plate(card, 14, -82, inner, function(b)
+        UI:Menu(b, setNameEntries(), function(name)
+            if name ~= R:CurrentSet() then UI:UseSet(name) end
+        end, R:CurrentSet())
+    end)
+    tooltip(self.setPicker, "Sound set")
+    self.setBadge = text(card, "", 14, -120, inner - 112 - GAP, "GameFontNormalSmall")
+    singleLine(self.setBadge)
+    self.makeOwn = button(card, "Make my own", SETS_LW - 14 - 112, -114, 112, function() UI:MakeOwnSet() end)
+    tooltip(self.makeOwn, "A copy for this character")
+    R.Theme:Line(card, 14, -150, inner)
+    text(card, "New characters", 14, -164, inner, "GameFontDisableSmall")
+    self.sharedPicker = plate(card, 14, -180, inner, function(b)
+        UI:Menu(b, setNameEntries(), function(name) UI:SetShared(name) end, R.DB.shared)
+    end)
+    tooltip(self.sharedPicker, "New characters start with")
+end
+
+function UI:BuildSetsKept(f)
+    local top = TOP - 220 - 12
+    local card = frame(f, SETS_LW, SETS_BOTTOM + top)
+    card:SetPoint("TOPLEFT", LEFT, top)
+    text(card, "Safety copies", 14, -14, 150, "GameFontNormal")
+    self.keptNext = button(card, ">", SETS_LW - 14 - 26, -9, 26, function() UI.keptPage = UI.keptPage + 1; UI:RefreshSets() end)
+    self.keptPageText = text(card, "", SETS_LW - 14 - 26 - 44, -15, 44, "GameFontDisableSmall")
+    self.keptPageText:SetJustifyH("CENTER")
+    self.keptPrev = button(card, "<", SETS_LW - 14 - 26 - 44 - 26, -9, 26, function() UI.keptPage = UI.keptPage - 1; UI:RefreshSets() end)
+    self.keptRows = {}
+    for i = 1, KEPT_ROWS do
+        local row = CreateFrame("Frame", nil, card)
+        row:SetPoint("TOPLEFT", 14, -40 - (i - 1) * KEPT_STEP)
+        row:SetSize(SETS_LW - 28, KEPT_STEP - 4)
+        row:EnableMouse(true)
+        row.name = text(row, "", 0, -4, SETS_LW - 28 - 124 - GAP)
+        singleLine(row.name)
+        row.detail = text(row, "", 0, -22, SETS_LW - 28 - 124 - GAP, "GameFontDisableSmall")
+        singleLine(row.detail)
+        row.restore = button(row, "Restore as copy", SETS_LW - 28 - 124, -7, 124, function()
+            if row.index then UI:RestoreSet(row.index) end
+        end)
+        tooltip(row.restore, "A new set; none replaced")
+        tooltip(row, function() return row.fullName or "" end)
+        self.keptRows[i] = row
+    end
+    self.keptEmpty = text(card, "None yet", 14, -44, SETS_LW - 28, "GameFontDisableSmall")
+end
+
+function UI:SetRow(card, index)
+    local row = CreateFrame("Button", nil, card)
+    row:SetSize(SETS_RW - 24, SET_ROW_H)
+    row:SetPoint("TOPLEFT", 12, -52 - (index - 1) * SET_ROW_STEP)
+    row:SetHighlightTexture(WHITE)
+    row:GetHighlightTexture():SetVertexColor(0.25, 0.5, 0.6, 0.18)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints()
+    row.bg:SetColorTexture(0.12, 0.21, 0.27, 0.9)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(32, 32)
+    row.icon:SetPoint("LEFT", 7, 0)
+    R.Theme:Action(row)
+    row.title = text(row, "", 48, -7, SETS_RW - 24 - 56)
+    singleLine(row.title)
+    row.detail = text(row, "", 48, -25, SETS_RW - 24 - 56, "GameFontDisableSmall")
+    singleLine(row.detail)
+    row.actions = {}
+    for _, a in ipairs(SET_ACTIONS) do
+        local b
+        b = button(row, a.label, 0, -10.5, a.w, function()
+            local name = row.name
+            if not name then return end
+            if a.key == "use" then UI:UseSet(name)
+            elseif a.key == "duplicate" then UI:DuplicateSet(name)
+            elseif a.key == "rename" then UI:OpenSetSheet("rename", name)
+            elseif a.key == "share" then UI:OpenSetSheet("share", name)
+            elseif a.key == "delete" then
+                UI:Menu(b, { { label = WARN .. "Delete " .. name .. "|r", value = true }, { label = "Cancel", value = false } },
+                    function(yes) if yes then UI:DeleteSet(name) end end)
+            end
+        end)
+        b:SetFrameLevel(row:GetFrameLevel() + 2)
+        b:Hide()
+        row.actions[a.key] = b
+    end
+    R.Theme:Primary(row.actions.use)
+    tooltip(row.actions.delete, "A safety copy is kept")
+    tooltip(row.actions.share, "Text to paste")
+    tooltip(row, function() return row.name or "" end)
+    row:SetScript("OnClick", function() if row.name then UI:SelectSet(row.name) end end)
+    return row
+end
+
+function UI:BuildSetsList(f)
+    local card = frame(f, SETS_RW, SETS_BOTTOM + TOP)
+    card:SetPoint("TOPLEFT", SETS_RX, TOP)
+    self.setListCard = card
+    text(card, "Sets", 14, -14, 120, "GameFontNormal")
+    self.importSet = button(card, "Import", SETS_RW - 14 - 90, -9, 90, function() UI:OpenSetSheet("import") end)
+    tooltip(self.importSet, "Paste a shared set")
+    self.setsNext = button(card, ">", SETS_RW - 14 - 90 - GAP - 26, -9, 26, function()
+        UI.setsPage, UI.setsSelected = UI.setsPage + 1, nil; UI:RefreshSets()
+    end)
+    self.setsPageText = text(card, "", SETS_RW - 14 - 90 - GAP - 26 - 44, -15, 44, "GameFontDisableSmall")
+    self.setsPageText:SetJustifyH("CENTER")
+    self.setsPrev = button(card, "<", SETS_RW - 14 - 90 - GAP - 26 - 44 - 26, -9, 26, function()
+        UI.setsPage, UI.setsSelected = UI.setsPage - 1, nil; UI:RefreshSets()
+    end)
+    R.Theme:Line(card, 12, -44, SETS_RW - 24)
+    self.setRows = {}
+    for i = 1, SET_ROWS do self.setRows[i] = self:SetRow(card, i) end
+
+    -- The sheet: over the list while it's open
+    local sheet = frame(f, SETS_RW, SETS_BOTTOM + TOP)
+    sheet:SetPoint("TOPLEFT", SETS_RX, TOP)
+    sheet:SetFrameLevel(card:GetFrameLevel() + 6)
+    sheet:EnableMouse(true)
+    sheet:Hide()
+    self.setSheet = sheet
+    sheet.title = text(sheet, "", 14, -14, SETS_RW - 28, "GameFontNormal")
+    singleLine(sheet.title)
+    sheet.nameField = edit(sheet, 14, -48, SETS_RW - 28)
+    sheet.nameField:SetMaxLetters(48)
+    sheet.nameField:SetScript("OnEnterPressed", function() UI:ConfirmSetSheet() end)
+    local boxH = SETS_BOTTOM + TOP - 48 - 14 - 25 - 14
+    local box = frame(sheet, SETS_RW - 28, boxH)
+    box:SetPoint("TOPLEFT", 14, -48)
+    sheet.box = box
+    local s = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+    s:SetPoint("TOPLEFT", 8, -8); s:SetSize(SETS_RW - 28 - 16 - GUTTER, boxH - 16)
+    local e = CreateFrame("EditBox", nil, s)
+    e:SetWidth(SETS_RW - 28 - 16 - GUTTER - 6); e:SetHeight(boxH - 16); e:SetMultiLine(true); e:SetAutoFocus(false)
+    e:SetFontObject(ChatFontNormal); e:SetMaxLetters(300020)
+    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    s:SetScrollChild(e)
+    R.Theme:Scroll(s, 14)
+    sheet.text = e
+    local bottom = -(SETS_BOTTOM + TOP) + 14 + 25
+    sheet.cancel = button(sheet, "Cancel", SETS_RW - 14 - 100, bottom, 100, function() UI:CloseSetSheet() end)
+    sheet.confirm = button(sheet, "Add", SETS_RW - 14 - 100 - GAP - 110, bottom, 110, function() UI:ConfirmSetSheet() end)
+    R.Theme:Primary(sheet.confirm)
+end
 
 function UI:OpenSets()
     if self.library then self.library:Hide() end
@@ -1062,76 +1475,116 @@ function UI:OpenSets()
         f:SetPoint("CENTER")
         f:SetFrameLevel(self.main:GetFrameLevel() + 30)
         f:EnableMouse(true)
-        local heading = dialogHeading(f, "Your sound sets", "Save updates the active set. Save as uses the name below. Edits also autosave.")
+        local heading = dialogHeading(f, "Sound sets", "")
         closeButton(heading, function() f:Hide() end)
-        self.setName = edit(f, LEFT, TOP, 360)
-        self.setName:SetMaxLetters(48)
-        placeholder(self.setName, "Sound set name")
-        local save = button(f, "Save", 396, TOP, 90, function()
-            local ok, err = R:SaveActiveSet()
-            if ok then UI:RefreshSetIdentity() end
-            UI.setStatus:SetText(ok and ("Saved to “" .. R.Profile.activeSetName .. "”.") or err)
-            UI.setName:ClearFocus()
-            R:RefreshUI()
-        end)
-        R.Theme:Primary(save)
-        button(f, "Save as", 494, TOP, 120, function()
-            local ok, err = R:SaveSet(UI.setName:GetText())
-            if ok then UI:RefreshSetIdentity() end
-            UI.setStatus:SetText(ok and ("Saved to “" .. R.Profile.activeSetName .. "”. This is now the active set.") or err)
-            UI.setName:ClearFocus()
-            R:RefreshUI()
-        end)
-        button(f, "Load saved set", 622, TOP, SETS_RIGHT - 622, function(self)
-            local entries = {}
-            for name in pairs(R.Profile.sets) do entries[#entries + 1] = { label = name, value = name } end
-            table.sort(entries, function(a, b) return a.label < b.label end)
-            if #entries == 0 then UI.setStatus:SetText("No saved sets yet."); return end
-            UI:Menu(self, entries, function(name)
-                local ok, err = R:ApplySet(R.Profile.sets[name], name)
-                if ok then UI:RefreshSetIdentity() end
-                UI.setStatus:SetText(ok and ("Loaded “" .. name .. "”. Previous setup kept in ‘Before last load’.") or err)
-            end, R.Profile.activeSetName)
-        end)
-        self.activeSetLabel = text(f, "", LEFT, TOP - 37, SETS_RIGHT - LEFT, "GameFontHighlightSmall")
-        text(f, "Export or paste a shared set below", LEFT, TOP - 59, SETS_RIGHT - LEFT, "GameFontNormal")
-        local box = frame(f, SETS_RIGHT - LEFT, 244)
-        box:SetPoint("TOPLEFT", LEFT, TOP - 80)
-        local s = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
-        s:SetPoint("TOPLEFT", 8, -8); s:SetSize(SETS_RIGHT - LEFT - 16 - GUTTER, 228)
-        local e = CreateFrame("EditBox", nil, s)
-        e:SetWidth(SETS_RIGHT - LEFT - 16 - GUTTER - 6); e:SetHeight(228); e:SetMultiLine(true); e:SetAutoFocus(false)
-        e:SetFontObject(ChatFontNormal); e:SetMaxLetters(300020)
-        e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-        s:SetScrollChild(e)
-        R.Theme:Scroll(s, 14)
-        self.shareText = e
-        local actionsY = TOP - 80 - 244 - 10
-        button(f, "Export current", LEFT, actionsY, 145, function()
-            UI.shareText:SetText(R:ExportSet()); UI.shareText:SetFocus(); UI.shareText:HighlightText()
-            UI.setStatus:SetText("Copy this text to share your current setup.")
-        end)
-        button(f, "Import as saved set", LEFT + 145 + GAP, actionsY, 180, function()
-            local source, err = R:ReadImport(UI.shareText:GetText())
-            local name = UI.setName:GetText():match("^%s*(.-)%s*$")
-            if not source then UI.setStatus:SetText(err); return end
-            if name == "" or name == "Before last load" then UI.setStatus:SetText("Enter a name above for the imported set."); return end
-            if name == R.Profile.activeSetName then UI.setStatus:SetText("Choose another import name to keep your active edits."); return end
-            R.Profile.sets[name] = source
-            UI.setStatus:SetText("Imported. Choose ‘Load saved set’ to use it.")
-            UI.shareText:ClearFocus()
-        end)
-        self.setStatus = text(f, "Loading a set keeps an automatic backup of your previous setup.", LEFT, actionsY - 38, SETS_RIGHT - LEFT, "GameFontHighlightSmall")
+        self.setsPage, self.keptPage = 1, 1
+        self:BuildSetsMine(f)
+        self:BuildSetsKept(f)
+        self:BuildSetsList(f)
+        self.setStatus = text(f, "", LEFT, -(SETS_H - 30) + 7, SETS_W - 20 - LEFT, "GameFontHighlightSmall")
         singleLine(self.setStatus)
         f:SetScript("OnHide", function()
             if UI.menu then UI.menu:Hide() end
+            if UI.setSheet and UI.setSheet:IsShown() then UI.setSheet:Hide(); UI.setListCard:Show() end
+            UI.setsSelected = nil
             UI:UpdateModal()
         end)
     end
+    self.setsSelected, self.setsLastRow = nil, nil
+    showSet(R:CurrentSet())
     self.sets:Show()
-    self:RefreshSetIdentity()
-    self.setStatus:SetText("Save updates “" .. (R.Profile.activeSetName or "Default") .. "”. Use Save as to save under the name above.")
+    setsSay("")
+    self:RefreshSets()
     self:UpdateModal()
+end
+
+---------------------------------------------------------------------------
+-- Refresh: every part reads again
+---------------------------------------------------------------------------
+function UI:RefreshSets()
+    if not self.sets then return end
+    local current = R:CurrentSet()
+    -- This character
+    local p = R.Profile
+    self.setWho:SetText(classColored(R:CharacterLabel(R.CharacterKey or ""), p.class) .. "   |cff9e9e9e" .. UI.ClassName(p.class) .. "|r")
+    self.setPicker:SetText(current or "")
+    local badge = UI.SharedBadge()
+    self.setBadge:SetText(badge or "")
+    self.setBadge:SetShown(badge ~= nil)
+    self.makeOwn:SetShown(badge ~= nil)
+    self.sharedPicker:SetText(R.DB.shared or "")
+    -- The list
+    local names = R:SetNames()
+    if self.setsSelected and not R.DB.sets[self.setsSelected] then self.setsSelected = nil end
+    local pages = math.max(1, math.ceil(#names / SET_ROWS))
+    self.setsPage = math.max(1, math.min(pages, self.setsPage or 1))
+    local paged = pages > 1
+    self.setsPrev:SetShown(paged); self.setsNext:SetShown(paged); self.setsPageText:SetShown(paged)
+    if paged then
+        self.setsPageText:SetText(self.setsPage .. "/" .. pages)
+        self.setsPrev:SetEnabled(self.setsPage > 1)
+        self.setsNext:SetEnabled(self.setsPage < pages)
+    end
+    local first = (self.setsPage - 1) * SET_ROWS
+    for i, row in ipairs(self.setRows) do
+        local name = names[first + i]
+        row.name = name
+        row:SetShown(name ~= nil)
+        if name then
+            local set = R.DB.sets[name]
+            local here = name == current
+            local selected = self.setsSelected == name
+            local count = #set.cards
+            row.icon:SetTexture(set.cards[1] and set.cards[1].icon or 134400)
+            row.title:SetText(name .. (here and "   |cffffd100In use here|r" or ""))
+            row.detail:SetText(UI.UsedBy(name) .. "  ·  " .. count .. (count == 1 and " action" or " actions"))
+            row.bg:SetShown(selected)
+            if row.accent then row.accent:SetShown(selected) end
+            R.Theme:Select(row, selected)
+            -- its actions, right to left
+            local has = UI.SetActionsFor(name)
+            local x = SETS_RW - 24 - 8
+            for j = #SET_ACTIONS, 1, -1 do
+                local a = SET_ACTIONS[j]
+                local b = row.actions[a.key]
+                local show = selected and has[a.key] == true
+                b:SetShown(show)
+                if show then
+                    x = x - a.w
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", x, -10.5)
+                    x = x - 6
+                end
+            end
+            local width = (selected and x or (SETS_RW - 24 - 8)) - 48
+            row.title:SetWidth(width)
+            row.detail:SetWidth(width)
+        end
+    end
+    -- Safety copies
+    local kept = R.DB.kept
+    local keptPages = math.max(1, math.ceil(#kept / KEPT_ROWS))
+    self.keptPage = math.max(1, math.min(keptPages, self.keptPage or 1))
+    local keptPaged = keptPages > 1
+    self.keptPrev:SetShown(keptPaged); self.keptNext:SetShown(keptPaged); self.keptPageText:SetShown(keptPaged)
+    if keptPaged then
+        self.keptPageText:SetText(self.keptPage .. "/" .. keptPages)
+        self.keptPrev:SetEnabled(self.keptPage > 1)
+        self.keptNext:SetEnabled(self.keptPage < keptPages)
+    end
+    self.keptEmpty:SetShown(#kept == 0)
+    local firstKept = (self.keptPage - 1) * KEPT_ROWS
+    for i, row in ipairs(self.keptRows) do
+        local index = firstKept + i
+        local e = kept[index]
+        row.index = e and index or nil
+        row:SetShown(e ~= nil)
+        if e then
+            row.fullName = e.name
+            row.name:SetText(e.name)
+            row.detail:SetText((KEPT_WHY[e.why] or e.why or "") .. "  ·  " .. ago(e.at))
+        end
+    end
 end
 
 -- Settings dialog: the toggle key, the minimap icon and party sounds.

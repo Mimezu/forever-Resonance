@@ -8,9 +8,9 @@ Version 2.4.0-forever.17 · client interface 16001
 
 ## Automatic saving
 
-All edits update the current working setup immediately, including sound layers, delays, rank overrides, action toggles, and organization. Loading a named set makes it the active autosaving set and fills in its name. **Save** explicitly saves over the active set, regardless of text entered in the name field. **Save as** saves under the entered name (replacing that set if it exists) and makes it active. Use a new name to create a separately editable copy. The dialog and footer identify the active set. Switching sets preserves the previous set's latest edits and keeps a recovery snapshot in **Before last load**. When no named profile is loaded, the active profile is shown as **Default** and **Save** saves it under that name. The working setup also persists automatically. WoW writes SavedVariables on normal reload/logout; this is not a crash-recovery disk journal.
+All edits change the character's sound set at once (sound layers, delays, rank overrides, action toggles, organization); there is no Save. Sets are account-wide, and every character using a set hears and edits the same one. WoW writes SavedVariables on normal reload/logout; this is not a crash-recovery disk journal.
 
-The composition pass adds visible dialog titles, field hints, full-name tooltips, left-aligned layer names, contextual empty/footer text, and a labeled custom-sound form. Library browsing hides assignment buttons; use **+ Sound** on a moment to choose a sound. The library and saved-set dialogs block background clicks. Named windows handle Escape locally outside combat, so opening the spellbook does not close the editor.
+The composition pass adds visible dialog titles, field hints, full-name tooltips, left-aligned layer names, contextual empty/footer text, and a labeled custom-sound form. Library browsing hides assignment buttons; use **+ Sound** on a moment to choose a sound. The library and Sound sets dialogs block background clicks. Named windows handle Escape locally outside combat, so opening the spellbook does not close the editor.
 
 ## Window styles
 
@@ -41,7 +41,17 @@ Ranks are discovered from your spellbook, additional drops, and observed player 
 
 Create sections at the lower left. Move an action with its section selector or drag it onto another action or section heading. Search filters your actions. Removing an action shows **Undo removal** in the footer until another removal or reload.
 
-The current setup and named sets belong to the character and class, with no specialization or talent-profile switching. **Sound sets** names or copies the current setup, exports it, or imports a set for later loading. Imported data is parsed and validated without executing Lua; it must match the character's class. Custom sound identifiers travel in the set; custom library labels and favorites remain local.
+## Sound sets
+
+Sets are account-wide, by name; each character uses one (kept by character and by GUID). New characters start on the set chosen under **New characters**. **Sound sets** shows:
+
+- **This character**: its set (picker), **Shared with …** when others use it too, and **Make my own** (a copy named after the character, in use at once).
+- **Sets**: every set with **Used by …** / **Unused** and its action count. A selected row: **Use here**, **Duplicate**, **Rename**, **Share** (text to copy), **Delete** (only when no character uses it and new characters don't start on it). **Import** adds pasted text as a new set; it never replaces one.
+- **Safety copies**: the last 8 deleted sets with their time; **Restore as copy** makes a new set and keeps the copy.
+
+Sets carry any class: actions this character can't use fold away under **Other characters**. No specialization or talent-profile switching. Imported data is parsed and validated without executing Lua.
+
+The first login on 2.7.0 moves the old per-character setups: a character with actions gets a set of its own named after it (first name; with the last name when another character shares the first name); a character without actions uses the set with the most actions among this client's characters, shared. The old per-character data stays in the file, unread. Custom sound identifiers travel in the set; custom library labels and favorites remain local.
 
 ## Sound library
 
@@ -95,4 +105,4 @@ lua5.1 Interface/AddOns/Resonance/tests/Scheduler.lua
 lua5.1 Interface/AddOns/Resonance/tests/Party.lua
 ```
 
-Behavior checks cover rank discovery/inheritance/overrides, cursor interpretation, passive and item rejection, trigger conflicts, player-only event dispatch, delays, interruption, channel stop, late events, duplicate success events, secret values, playback results, sound filtering, set round trips, invalid imports, backups, and character separation. UI mocks exercise construction, sound assignment, rank edits, previews, set sharing, removal/undo, filters, reopening, and reuse of pooled frames. Lua 5.1 syntax is checked for all shipped Lua files. These checks don't replace live visual, audible, and reload validation.
+Behavior checks cover rank discovery/inheritance/overrides, cursor interpretation, passive and item rejection, trigger conflicts, player-only event dispatch, delays, interruption, channel stop, late events, duplicate success events, secret values, playback results, sound filtering, set round trips, invalid imports, shared sets and switching. `tests/Sets.lua`: the move from per-character setups (cards kept exactly, who points where, old data untouched), who uses which set, shared, Make my own, rename, delete only when unused, safety copies, import. UI mocks exercise construction, sound assignment, rank edits, previews, set sharing, removal/undo, filters, reopening, and reuse of pooled frames. Lua 5.1 syntax is checked for all shipped Lua files. These checks don't replace live visual, audible, and reload validation.

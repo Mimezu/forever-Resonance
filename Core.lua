@@ -24,7 +24,9 @@ local function initialize()
         if not saved then realm = GetRealmName() or "" end
     end
     local _, class = UnitClass("player")
-    R:Initialize(ResonanceForeverDB, name .. "-" .. realm, class)
+    -- (the sound set this character uses is kept by GUID too: a rename keeps it)
+    local guid = type(UnitGUID) == "function" and UnitGUID("player") or nil
+    R:Initialize(ResonanceForeverDB, name .. "-" .. realm, class, guid)
     ResonanceForeverDB = R.DB
     local version, build = GetBuildInfo()
     R.build = tostring(version) .. ":" .. tostring(build)
@@ -82,7 +84,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         QueueScan()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if R.pendingScan then QueueScan() end
-    elseif event == "PLAYER_LOGOUT" then R:SyncActiveSet(); R:StopAll()
+    elseif event == "PLAYER_LOGOUT" then R:StopAll()
     elseif event == "PLAYER_DEAD" then R:StopAll()
     elseif event == "UPDATE_BINDINGS" then R:RefreshKeys()
     elseif event == "PLAYER_ENTERING_WORLD" then

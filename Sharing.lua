@@ -87,7 +87,8 @@ end
 
 function R:ValidateSet(source)
     assert(type(source) == "table" and source.version == 1, "Unsupported set version")
-    assert(source.class == self.Profile.class, "This set belongs to another class")
+    -- (any class: actions a character can't use fold away in its editor)
+    assert(source.class == nil or (type(source.class) == "string" and #source.class <= 40), "Invalid class")
     assert(type(source.cards) == "table" and #source.cards <= 200, "Too many actions")
     assert(type(source.sections) == "table" and #source.sections > 0 and #source.sections <= 40, "Invalid sections")
     local clean = { version = 1, class = source.class, cards = {}, sections = {} }
@@ -130,8 +131,11 @@ function R:Snapshot()
     return self.Copy({ version = 1, class = self.Profile.class, cards = self.Profile.cards, sections = self.Profile.sections })
 end
 
-function R:ExportSet()
-    return "RESONANCE-FOREVER-1:" .. encode(self:Snapshot())
+-- A set as text to paste elsewhere (name nil: this character's set)
+function R:ExportSet(name)
+    local set = self.DB.sets[name or self:CurrentSet()]
+    if not set then return nil end
+    return "RESONANCE-FOREVER-1:" .. encode(self.Copy({ version = 1, class = set.class, cards = set.cards, sections = set.sections }))
 end
 
 function R:ReadImport(text)
@@ -144,38 +148,9 @@ function R:ReadImport(text)
     return clean
 end
 
-function R:ApplySet(source, name)
-    -- Capture the target before detaching the old active set or replacing backups.
-    if name and (name ~= "Before last load") and self.Profile.sets[name] ~= source then
-        return nil, "That saved set is no longer available."
-    end
-    local ok, clean = pcall(function() return self:ValidateSet(source) end)
-    if not ok then return nil, (tostring(clean):gsub("^.-:%d+: ", "")) end
-    self:StopAll()
-    self:DetachActiveSet()
-    self.Profile.sets["Before last load"] = self:Snapshot()
-    self.Profile.cards, self.Profile.sections = clean.cards, clean.sections
-    self.Profile.activeSetName = name ~= "Before last load" and name or nil
-    self:SyncActiveSet()
-    self.selected, self.selectedRank = nil, nil
-    -- (a removed action of the old setup cannot come back into this one)
-    if self.UI then self.UI.removed = nil end
-    self:Reindex()
-    self:DiscoverRanks()
-    self:Changed()
-    return true
-end
-
-function R:SaveActiveSet()
-    local name = self.Profile.activeSetName or "Default"
-    return self:SaveSet(name)
-end
-
-function R:SaveSet(name)
-    name = (name or ""):match("^%s*(.-)%s*$")
-    if name == "" or #name > 48 or name == "Before last load" then return nil, "Choose a name of 1–48 characters." end
-    self:DetachActiveSet()
-    self.Profile.activeSetName = name
-    self:SyncActiveSet()
-    return true
+-- Pasted text becomes a new set (never over another one)
+function R:ImportSet(text, base)
+    local clean, err = self:ReadImport(text)
+    if not clean then return nil, err end
+    return self:AddSet(base or "Imported", clean)
 end

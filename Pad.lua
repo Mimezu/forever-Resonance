@@ -325,11 +325,29 @@ end
 ---------------------------------------------------------------------------
 -- Sound sets and Settings: made on first open
 ---------------------------------------------------------------------------
+-- Sound sets: A on a row opens its actions (the ring on the first), B closes
+-- them, or the sheet over the list; the ring starts on this character's set
+local function SetsRow(name)
+    for _, row in ipairs(UI.setRows or {}) do
+        if row:IsShown() and row.name == name then return row end
+    end
+end
 local wrapSets = UI.OpenSets
 function UI:OpenSets()
     wrapSets(self)
     if not pads[self.sets] then
-        Attach(self.sets, { footer = { self.sets, "BOTTOMLEFT", 28, 14 } })
+        local window = self.sets
+        Attach(window, {
+            back = function() return UI:SetsBack() end,
+            first = function() return SetsRow(UI.setsSelected) or SetsRow(UI.setsLastRow) or SetsRow(R:CurrentSet()) end,
+            footer = Footer(self.setStatus, 3),
+            onActive = Hides(self.setStatus),
+        })
+        UI.setsPadFocus = function(control)
+            local pad = pads[window]
+            if Fighting() or not (pad and pad.awake and pad:HasPad()) then return end
+            pad:Rescope(control)
+        end
     end
 end
 

@@ -224,37 +224,69 @@ click(findButton("Play", R.UI.soundRows[1]))
 assert(R.UI.soundRows[1].state:GetText() == "Played")
 R.UI:OpenSets()
 assert(not R.UI.library:IsShown() and R.UI.sets:IsShown())
-click(findButton("Save"))
-assert(R.Profile.activeSetName == "Default" and R.Profile.sets.Default, "Save uses Default when no named profile is loaded")
-R.UI.setName:SetText("UI snapshot")
-click(findButton("Save as"))
-assert(R.Profile.sets["UI snapshot"])
-R.UI.setName:SetText("Different typed name")
-card.config.casting[1].delay = 725
-click(findButton("Save"))
-assert(R.Profile.activeSetName == "UI snapshot" and not R.Profile.sets["Different typed name"], "Save targets active set regardless of name field")
-assert(R.Profile.sets["UI snapshot"].cards[1].config.casting[1].delay == 725)
-R.UI.setName:SetText("Second UI set")
-click(findButton("Save as"))
-R.Profile.cards[1].config.casting[1].delay = 900
+local function setRow(name)
+    for _, row in ipairs(R.UI.setRows) do if row:IsShown() and row.name == name then return row end end
+end
+-- One set to start: this character on it, nothing shared, no Make my own, no sentences
+assert(R.UI.setPicker:GetText() == "Shared" and R.UI.sharedPicker:GetText() == "Shared", "this character's set, and new characters'")
+assert(not R.UI.setBadge:IsShown() and not R.UI.makeOwn:IsShown(), "its own: no badge, no Make my own")
+assert(R.UI.setStatus:GetText() == "", "no explaining sentences")
+assert(setRow("Shared").title:GetText():find("In use here", 1, true) and setRow("Shared").detail:GetText():find("Used by UITester", 1, true))
+-- A row selected: its actions; in use here: no Use here, no Delete
+click(setRow("Shared"))
+local sharedRow = setRow("Shared")
+assert(sharedRow.actions.duplicate:IsShown() and sharedRow.actions.share:IsShown(), "actions in the row")
+assert(not sharedRow.actions.use:IsShown() and not sharedRow.actions.delete:IsShown(), "in use: Delete hidden")
+click(sharedRow.actions.duplicate)
+assert(R.DB.sets["Shared copy"] and R.UI.setsSelected == "Shared copy", "Duplicate: a copy, selected")
+local copyRow = setRow("Shared copy")
+assert(copyRow.actions.use:IsShown() and copyRow.actions.delete:IsShown() and copyRow.detail:GetText():find("Unused", 1, true), "unused: Use here and Delete")
+-- Rename, Share, Import: the sheet over the list
+click(copyRow.actions.rename)
+assert(R.UI.setSheet:IsShown() and not R.UI.setListCard:IsShown() and R.UI.setSheet.nameField:GetText() == "Shared copy", "Rename sheet")
+R.UI.setSheet.nameField:SetText("Spare")
+click(R.UI.setSheet.confirm)
+assert(R.DB.sets.Spare and not R.DB.sets["Shared copy"] and not R.UI.setSheet:IsShown() and R.UI.setsSelected == "Spare", "renamed")
+click(setRow("Spare").actions.share)
+local shareText = R.UI.setSheet.text:GetText()
+assert(shareText:find("RESONANCE-FOREVER-1:", 1, true) == 1 and not R.UI.setSheet.confirm:IsShown(), "Share: text to copy")
+click(R.UI.setSheet.cancel)
+click(R.UI.importSet)
+R.UI.setSheet.text:SetText(shareText)
+click(R.UI.setSheet.confirm)
+assert(R.DB.sets.Imported and R.UI.setsSelected == "Imported" and not R.UI.setSheet:IsShown(), "Import: a new set")
+-- Delete (asked first): a safety copy; Restore as copy makes a new set
 local originalMenu = R.UI.Menu
-R.UI.Menu = function(self, anchor, entries, selected) selected("UI snapshot") end
-click(findButton("Load saved set"))
+R.UI.Menu = function(self, anchor, entries, selected) selected(entries[1].value) end
+click(setRow("Imported").actions.delete)
 R.UI.Menu = originalMenu
-assert(R.UI.setName:GetText() == "UI snapshot", "load updates name field")
-assert(R.UI.activeSetLabel:GetText():find("UI snapshot", 1, true), "active set is visible")
-R.Profile.cards[1].config.casting[1].delay = 800
-click(findButton("Save"))
-assert(R:ApplySet(R.Profile.sets["Second UI set"], "Second UI set"))
-assert(R:ApplySet(R.Profile.sets["UI snapshot"], "UI snapshot"))
-assert(R.Profile.cards[1].config.casting[1].delay == 800, "save over loaded set survives switching away and back")
-R.UI:OpenSets()
-assert(R.UI.setName:GetText() == "UI snapshot", "reopen shows active name")
-click(findButton("Export current"))
-assert(R.UI.shareText:GetText():find("RESONANCE-FOREVER-1:", 1, true) == 1)
-R.UI.setName:SetText("Imported snapshot")
-click(findButton("Import as saved set"))
-assert(R.Profile.sets["Imported snapshot"])
+assert(not R.DB.sets.Imported and R.DB.kept[1].name == "Imported" and R.DB.kept[1].why == "deleted", "deleted, safety copy kept")
+assert(R.UI.keptRows[1]:IsShown() and R.UI.keptRows[1].detail:GetText():find("deleted", 1, true) and not R.UI.keptEmpty:IsShown())
+click(R.UI.keptRows[1].restore)
+assert(R.DB.sets.Imported and #R.DB.sets.Imported.cards == #R.Profile.cards and R.DB.kept[1], "restore as copy: a new set, the copy kept")
+click(R.UI.keptRows[1].restore)
+assert(R.DB.sets["Imported 2"], "restoring again never replaces")
+-- Shared with another character: the badge, Make my own
+R.DB.characters["Friend-Realm"] = { class = "WARRIOR", enabled = true, set = "Shared" }
+R.UI:RefreshSets()
+assert(R.UI.setBadge:IsShown() and R.UI.setBadge:GetText() == "Shared with Friend" and R.UI.makeOwn:IsShown(), "shared badge")
+assert(setRow("Shared").detail:GetText():find("Friend", 1, true), "Used by names the friend")
+assert(R:FooterLine():find("Shared with Friend", 1, true), "the footer says so too")
+local cardsBefore = #R.Profile.cards
+click(R.UI.makeOwn)
+assert(R:CurrentSet() == "UITester" and #R.Profile.cards == cardsBefore and R.Profile.cards ~= R.DB.sets.Shared.cards, "Make my own: a copy in use here")
+assert(not R.UI.makeOwn:IsShown() and R.DB.characters["Friend-Realm"].set == "Shared", "the friend keeps the shared set")
+R.DB.characters["Friend-Realm"] = nil
+R.UI:RefreshSets()
+click(setRow("Shared"))
+assert(not setRow("Shared").actions.delete:IsShown(), "the new characters' set is never deleted")
+-- Use here through the picker; B closes the actions
+R.UI.Menu = function(self, anchor, entries, selected) selected("Shared") end
+click(R.UI.setPicker)
+R.UI.Menu = originalMenu
+assert(R:CurrentSet() == "Shared" and R.Profile.cards[1] == card, "back on the shared set")
+R.UI.setsSelected = "Spare"; R.UI:RefreshSets()
+assert(R.UI:SetsBack() and R.UI.setsSelected == nil and not R.UI:SetsBack(), "B closes the actions, then nothing")
 R.UI.sets:Hide()
 assert(not R.UI.modalShield:IsShown(), "closing dialog releases editor")
 R.selected = R.Profile.cards[1]; R:RefreshUI()
@@ -301,22 +333,23 @@ assert(#R.Profile.cards == 1 and R.Profile.cards[1] == rank2 and R.UI.removed ==
 R:RemoveCard(rank2)
 click(R.UI.undo)
 assert(#R.Profile.cards == 1 and R.Profile.cards[1] == undoCard, "the clash gone: undo works")
-local snap = R:Snapshot()
+local spare = R:DuplicateSet(R:CurrentSet())
 R.selected = undoCard; R:RefreshUI()
 click(R.UI.delete)
 assert(R.UI.removed == undoCard)
-assert(R:ApplySet(snap))
+assert(R:UseSet(spare))
 R.selected = R.Profile.cards[1]; R:RefreshUI()
-assert(R.UI.removed == nil and not R.UI.undo:IsShown() and #R.Profile.cards == 1, "a set load drops the undo")
-local bad = R:Snapshot(); bad.class = "WARRIOR"
-local ok, err = R:ApplySet(bad)
-assert(not ok and err == "This set belongs to another class", "set errors read plainly: " .. tostring(err))
-bad = R:Snapshot(); bad.cards[1].config.cast[1] = 5
-ok, err = R:ApplySet(bad)
-assert(not ok and err == "Invalid layer", "a broken layer: " .. tostring(err))
+assert(R.UI.removed == nil and not R.UI.undo:IsShown() and #R.Profile.cards == 1, "a set switch drops the undo")
+local function setError(t)
+    local ok, err = pcall(R.ValidateSet, R, t)
+    return not ok and (tostring(err):gsub("^.-:%d+: ", "")) or nil
+end
+local other = R:Snapshot(); other.class = "WARRIOR"
+assert(setError(other) == nil, "another class's set is fine")
+local bad = R:Snapshot(); bad.cards[1].config.cast[1] = 5
+assert(setError(bad) == "Invalid layer", "a broken layer: " .. tostring(setError(bad)))
 bad = R:Snapshot(); bad.cards[2] = "card"
-ok, err = R:ApplySet(bad)
-assert(not ok and err == "Invalid action", "a broken action: " .. tostring(err))
+assert(setError(bad) == "Invalid action", "a broken action: " .. tostring(setError(bad)))
 
 -- The library list is filtered again only when the search, category or library change
 local results, filtered = R.SoundResults, 0
@@ -373,7 +406,7 @@ R:Status("Test message")
 R:RefreshUI()
 assert(UIref.status:GetText() == "Test message", "refresh keeps the current message")
 R:Status(nil)
-assert(UIref.status:GetText():find("Active profile", 1, true), "profile line returns")
+assert(UIref.status:GetText():find("Sound set: ", 1, true), "the set line returns")
 assert(not UIref.undo:IsShown(), "undo appears only after a removal")
 
 -- Menus mark the current value.
@@ -562,7 +595,14 @@ assert(R.UI.libraryPage == 0, "L2: back")
 assert(libPad.opts.groups(-1, nil) == false and R.UI.libraryPage == 0, "the first page: nothing stepped (the focus stays)")
 R.UI.library:Hide()
 R.UI:OpenSets()
-assert(padOf(R.UI.sets), "Sound sets has the pad")
+local setsPad = padOf(R.UI.sets)
+assert(setsPad, "Sound sets has the pad")
+assert(setsPad.opts.first() and setsPad.opts.first().name == R:CurrentSet(), "the ring starts on this character's set")
+setsPad.opts.first():Click()
+assert(setsPad.focus and setsPad.focus.parent and setsPad.focus.parent.name == R:CurrentSet(), "A on a row: the ring on its first action")
+assert(setsPad.opts.back() == true and R.UI.setsSelected == nil, "B closes the actions")
+assert(setsPad.opts.back() == false, "then B closes the window")
+R.UI.sets:Hide()
 R.UI:OpenSettings()
 local setPad = padOf(R.UI.settings)
 assert(setPad and setPad.opts.busy() == false, "Settings has the pad")
