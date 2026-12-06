@@ -30,6 +30,21 @@ function Pad.VisibleCards(profile, query)
     return out
 end
 
+-- Whether more than one card is listed (counted, no list made: runs on every refresh)
+function Pad.SeveralCards(profile, query)
+    query = (query or ""):lower()
+    local n = 0
+    for _, section in ipairs(profile.sections) do
+        for _, card in ipairs(profile.cards) do
+            if card.section == section and R.CardMatches(card, query) then
+                n = n + 1
+                if n > 1 then return true end
+            end
+        end
+    end
+    return false
+end
+
 -- The next card that way, or nil at the ends (none selected: the first / last)
 function Pad.StepCard(cards, current, dir)
     if #cards == 0 then return nil end
@@ -194,14 +209,23 @@ local function SelectedRow()
 end
 
 local function StepAction(dir)
+    if dir == nil then return Pad.SeveralCards(R.Profile, UI.search:GetText()) end
     local cards = Pad.VisibleCards(R.Profile, UI.search:GetText())
-    if dir == nil then return #cards > 1 end
     local card = Pad.StepCard(cards, R.selected, dir)
     if not card then return false end
     R.selected, R.selectedRank = card, nil
     UI.editorScroll:SetVerticalScroll(0)
     R:RefreshUI()
     return true
+end
+
+-- A style change rebuilds the windows: the old ones leave the list
+local wrapSkin = UI.SetSkin
+function UI:SetSkin(...)
+    for _, key in ipairs({ "main", "library", "sets", "settings" }) do
+        if self[key] then pads[self[key]] = nil end
+    end
+    return wrapSkin(self, ...)
 end
 
 local wrapMain = UI.CreateMain

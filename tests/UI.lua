@@ -281,6 +281,67 @@ R.selected = nil
 R:ToggleUI(); R:ToggleUI()
 assert(R.selected == R.Profile.cards[1], "reopening with saved actions selects the first action")
 
+-- Undo: into a section that is gone, the first one; not over a clash; not after a set load
+local undoCard = R.Profile.cards[1]
+local keepSection = undoCard.section
+R:AddSection("Gone soon")
+undoCard.section = "Gone soon"; R.selected = undoCard; R:RefreshUI()
+click(R.UI.delete)
+table.remove(R.Profile.sections)
+click(R.UI.undo)
+assert(R.Profile.cards[1] == undoCard and undoCard.section == R.Profile.sections[1], "undo into a removed section: the first section")
+undoCard.section = keepSection
+R.selected = undoCard; R:RefreshUI()
+click(R.UI.delete)
+local rank2 = R:AddAction({ kind = "spell", spellID = 101, name = "Fireball", ranked = true, rank = "Rank 2", mode = "casting", icon = 134400 })
+click(R.UI.undo)
+assert(#R.Profile.cards == 1 and R.Profile.cards[1] == rank2 and R.UI.removed == undoCard, "undo over the same spell family: refused")
+R:RemoveCard(rank2)
+click(R.UI.undo)
+assert(#R.Profile.cards == 1 and R.Profile.cards[1] == undoCard, "the clash gone: undo works")
+local snap = R:Snapshot()
+R.selected = undoCard; R:RefreshUI()
+click(R.UI.delete)
+assert(R.UI.removed == undoCard)
+assert(R:ApplySet(snap))
+R.selected = R.Profile.cards[1]; R:RefreshUI()
+assert(R.UI.removed == nil and not R.UI.undo:IsShown() and #R.Profile.cards == 1, "a set load drops the undo")
+local bad = R:Snapshot(); bad.class = "WARRIOR"
+local ok, err = R:ApplySet(bad)
+assert(not ok and err == "This set belongs to another class", "set errors read plainly: " .. tostring(err))
+bad = R:Snapshot(); bad.cards[1].config.cast[1] = 5
+ok, err = R:ApplySet(bad)
+assert(not ok and err == "Invalid layer", "a broken layer: " .. tostring(err))
+bad = R:Snapshot(); bad.cards[2] = "card"
+ok, err = R:ApplySet(bad)
+assert(not ok and err == "Invalid action", "a broken action: " .. tostring(err))
+
+-- The library list is filtered again only when the search, category or library change
+local results, filtered = R.SoundResults, 0
+R.SoundResults = function(...) filtered = filtered + 1; return results(...) end
+R.UI:OpenLibrary()
+R.UI.librarySearch:SetText("")
+filtered = 0
+for _ = 1, 3 do click(R.UI.nextPage) end
+click(R.UI.previousPage)
+assert(filtered == 0 and R.UI.libraryPage == 2, "paging reuses the list")
+R.UI.librarySearch:SetText("fire")
+assert(filtered == 1 and R.UI.libraryPage == 0, "a new search filters")
+local fireCount = #R.UI:LibraryResults()
+assert(fireCount == #results(R, "fire", "all"), "same results")
+R.UI.favoritesOnly = true; R.UI:RefreshLibrary(); R.UI:RefreshLibrary()
+assert(filtered == 3, "the Favorites filter filters every time")
+R.UI.favoritesOnly = false; R.UI.librarySearch:SetText("")
+R:AddCustomSound("file", 777002, "Cache check")
+R.UI.librarySearch:SetText("777002")
+assert(R.UI.soundRows[1]:IsShown() and R.UI.soundRows[1].sound.label == "Cache check", "a new own sound shows")
+R:RemoveCustomSound("file:777002")
+R.UI:RefreshLibrary()
+assert(not R.UI.soundRows[1]:IsShown(), "a removed own sound goes")
+R.UI.librarySearch:SetText("")
+R.SoundResults = results
+R.UI.library:Hide()
+
 -- Layout: the left column shares one edge; InputBoxTemplate draws 5px left of its frame.
 local UIref = R.UI
 local searchX = select(2, UIref.search:GetPoint())
@@ -338,6 +399,17 @@ for _, id in ipairs({ "B", "C", "A" }) do
     for _ = 1, 10 do R:RefreshUI(); R.UI:RefreshLibrary() end
     assert(#frames == built, "style " .. id .. " refresh reuses frames")
 end
+-- A style change lets the old Settings keycap and minimap toggle go
+R.UI:OpenSettings()
+local oldKeycap = R.UI.keycap
+R.UI.settings:Hide()
+R.UI:SetSkin("B")
+R.UI:OpenSettings()
+oldKeycap.value = "old"
+R:RefreshKeys()
+assert(oldKeycap:GetText() == "old" and R.UI.keycap ~= oldKeycap, "the old keycap is no longer refreshed")
+R.UI.settings:Hide()
+R.UI:SetSkin("A")
 SlashCmdList.RESONANCEFOREVER("style c")
 assert(R.DB.skin == "C" and R.UI.main:IsShown())
 SlashCmdList.RESONANCEFOREVER("style z")

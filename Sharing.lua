@@ -73,6 +73,7 @@ local function config(value)
     for _, moment in ipairs(R.Moments) do
         assert(type(value[moment]) == "table" and #value[moment] <= 16, "Too many layers")
         for _, layer in ipairs(value[moment]) do
+            assert(type(layer) == "table", "Invalid layer")
             local sound = stringValue(layer.sound, 40)
             local kind, id = sound:match("^(%a+):(%d+)$")
             assert(kind == "file" or kind == "kit", "Invalid sound type")
@@ -98,7 +99,7 @@ function R:ValidateSet(source)
         table.insert(clean.sections, name)
     end
     for _, card in ipairs(source.cards) do
-        assert(card.kind == "spell" or card.kind == "item", "Invalid action")
+        assert(type(card) == "table" and (card.kind == "spell" or card.kind == "item"), "Invalid action")
         local c = { kind = card.kind, spellID = integer(card.spellID), name = stringValue(card.name, 200),
             section = card.section, enabled = card.enabled ~= false, ranked = card.ranked == true,
             mode = mode(card.mode), perRank = card.perRank == true, ranks = {}, overrides = {}, config = config(card.config) }
@@ -149,7 +150,7 @@ function R:ApplySet(source, name)
         return nil, "That saved set is no longer available."
     end
     local ok, clean = pcall(function() return self:ValidateSet(source) end)
-    if not ok then return nil, tostring(clean) end
+    if not ok then return nil, (tostring(clean):gsub("^.-:%d+: ", "")) end
     self:StopAll()
     self:DetachActiveSet()
     self.Profile.sets["Before last load"] = self:Snapshot()
@@ -157,6 +158,8 @@ function R:ApplySet(source, name)
     self.Profile.activeSetName = name ~= "Before last load" and name or nil
     self:SyncActiveSet()
     self.selected, self.selectedRank = nil, nil
+    -- (a removed action of the old setup cannot come back into this one)
+    if self.UI then self.UI.removed = nil end
     self:Reindex()
     self:DiscoverRanks()
     self:Changed()

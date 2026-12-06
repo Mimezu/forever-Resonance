@@ -82,6 +82,12 @@ function R:CaptureToggleKey(button)
     self:RefreshKeys()
 end
 
+-- A keycap whose window was rebuilt (a style change) leaves the list.
+function R:ForgetKeycap(button)
+    if capture == button then stopCapture() end
+    keycaps[button] = nil
+end
+
 -- Turns any button into the toggle key's keycap. Right-click clears.
 function R:Keycap(button)
     keycaps[button] = true
@@ -158,6 +164,8 @@ function R:CreateMinimapButton()
         end)
     end)
     b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    -- (hidden mid-drag, the drag may never stop)
+    b:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
     self.minimapButton = b
     -- (back on the rim when the minimap changes size after login)
     if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", function() placeMinimapButton(b) end) end
@@ -173,6 +181,7 @@ function R:SetMinimapShown(shown)
 end
 -- Controls showing the minimap setting register a refresh function here.
 function R:OnMinimapChanged(refresh) minimapToggles[refresh] = true; refresh() end
+function R:ForgetMinimapChanged(refresh) minimapToggles[refresh] = nil end
 
 -- Settings page -----------------------------------------------------------
 function R:RegisterSettingsPage()

@@ -31,6 +31,11 @@ check(P.StepCard(all, c, 1) == nil and P.StepCard(all, b, -1) == nil, "the ends 
 check(P.StepCard(all, nil, 1) == b and P.StepCard(all, nil, -1) == c, "none selected: first / last")
 check(P.StepCard(P.VisibleCards(profile, "fire"), b, 1) == a, "a hidden selection starts at the first shown")
 check(P.StepCard({}, nil, 1) == nil, "an empty list has none")
+-- Several cards (L2 / R2 step): the same answer as counting the list
+for _, query in ipairs({ "", "fire", "FIRE", "blink", "nothing", "ar" }) do
+    check(P.SeveralCards(profile, query) == (#P.VisibleCards(profile, query) > 1), "several cards: " .. query)
+end
+check(P.SeveralCards({ sections = { "S" }, cards = {} }, "") == false, "no cards: not several")
 
 -- Menu pages of 9 rows
 check(P.MenuOffset(0, 1, 20) == 9 and P.MenuOffset(9, 1, 20) == 11, "page down, the last page full")

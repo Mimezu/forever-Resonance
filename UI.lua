@@ -590,11 +590,15 @@ function UI:CreateMain()
     self.style:SetHeight(22)
     tooltip(self.style, "Choose the window style. Your actions and sounds are not affected.")
     self.undo = button(f, "Undo removal", MAIN_W - 20 - 150 - 6 - 130, footerY + 11, 130, function()
-        if UI.removed then
-            local current = R.BySpell[UI.removed.spellID]
-            if current and current.kind == UI.removed.kind then R:Status("That action already exists."); return end
-            table.insert(R.Profile.cards, UI.removed)
-            R.selected, UI.removed = UI.removed, nil
+        local card = UI.removed
+        if card then
+            if UI.UndoClash(card) then R:Status("That action already exists."); return end
+            -- (its section may be gone: the first one takes it)
+            local section
+            for _, name in ipairs(R.Profile.sections) do if name == card.section then section = name end end
+            card.section = section or R.Profile.sections[1]
+            table.insert(R.Profile.cards, card)
+            R.selected, UI.removed = card, nil
             R:Changed()
         end
     end)
@@ -613,12 +617,26 @@ function UI:CreateMain()
     end)
 end
 
--- Switching style rebuilds the windows; the old frames stay hidden.
+-- A removed action can come back only if no action now has its item, one of
+-- its spells or (ranked) its name: else two actions would share them.
+function UI.UndoClash(card)
+    if card.kind == "item" and R.ByItem[card.itemID] then return true end
+    if card.ranked and R.RankedNames[card.name] then return true end
+    if R.BySpell[card.spellID] then return true end
+    for id in pairs(card.ranks) do if R.BySpell[id] then return true end end
+    return false
+end
+
+-- Switching style rebuilds the windows; the old frames stay hidden. Their
+-- keycap and minimap toggle let go (a style change otherwise kept them).
 function UI:SetSkin(id)
     R.DB.skin = R.Theme:Use(id)
     local shown = self.main and self.main:IsShown()
     if self.main then self.main:Hide() end
     if self.menu then self.menu:Hide() end
+    if self.keycap then R:ForgetKeycap(self.keycap) end
+    if self.minimapRefresh then R:ForgetMinimapChanged(self.minimapRefresh) end
+    self.keycap, self.minimapRefresh = nil, nil
     self.main, self.library, self.sets, self.settings, self.menu, self.modalShield = nil, nil, nil, nil, nil, nil
     self:CreateMain()
     if shown then
@@ -627,6 +645,8 @@ function UI:SetSkin(id)
     end
 end
 
+local EDITOR_PARTS = { "title", "cardEnable", "metadata", "mode", "section", "delete", "perRank", "rank", "resetRank", "inheritance", "editorScroll" }
+local MODE_LABELS = { instant = "Instant", casting = "Cast time", channel = "Channel" }
 function R:RefreshUI()
     if not UI.main or not UI.main:IsShown() then return end
     UI.enable:SetText(self.Profile.enabled and "Sounds: on" or "Sounds: off")
@@ -685,7 +705,7 @@ function R:RefreshUI()
     UI.emptyTitle:SetText(hasActions and "Choose an action" or "Build your first action")
     UI.emptyBody:SetText(hasActions and "Select an action on the left to edit its sounds.\nYou can also drag in another spell, ability, or usable item."
         or "Drag a spell, ability, or usable item into the slot on the left.\nThen add sounds to its Cast, Casting, or Channeling moments.")
-    for _, key in ipairs({ "title", "cardEnable", "metadata", "mode", "section", "delete", "perRank", "rank", "resetRank", "inheritance", "editorScroll" }) do
+    for _, key in ipairs(EDITOR_PARTS) do
         UI[key]:SetShown(card ~= nil)
     end
     if not card then return end
@@ -696,8 +716,7 @@ function R:RefreshUI()
     UI.metadata:SetText(card.kind == "item" and "Usable item · Sounds follow its activation spell"
         or ("Spell · " .. rankCount .. (rankCount == 1 and " rank available" or " ranks available")))
     local detected = self:GetMode(card, self.selectedRank)
-    local labels = { instant = "Instant", casting = "Cast time", channel = "Channel" }
-    UI.mode:SetText((card.mode == "auto" and "Auto: " or "Type: ") .. (labels[detected] or "Instant"))
+    UI.mode:SetText((card.mode == "auto" and "Auto: " or "Type: ") .. (MODE_LABELS[detected] or "Instant"))
     UI.section:SetText("Section: " .. card.section)
     UI.perRank:SetShown(card.kind == "spell")
     UI.perRank:SetText(card.perRank and "Customize ranks: on" or "Customize ranks: off")
@@ -909,9 +928,26 @@ function UI:EditCustomSound(key)
     self:RefreshLibrary()
 end
 
+-- The filtered list is kept while the search, category and library are the same
+-- (paging, previews); the Favorites and Played filters filter every time.
+function UI:LibraryResults()
+    local query = self.librarySearch:GetText()
+    if self.favoritesOnly or self.playableOnly then
+        self.libraryCache = nil
+        return R:SoundResults(query, self.category, self.favoritesOnly, self.playableOnly)
+    end
+    R:EnsureLibrary()
+    local cache = self.libraryCache
+    if not (cache and cache.query == query and cache.category == self.category and cache.stamp == R.libraryStamp) then
+        cache = { query = query, category = self.category, stamp = R.libraryStamp, results = R:SoundResults(query, self.category) }
+        self.libraryCache = cache
+    end
+    return cache.results
+end
+
 function UI:RefreshLibrary()
     if not self.library then return end
-    local results = R:SoundResults(self.librarySearch:GetText(), self.category, self.favoritesOnly, self.playableOnly)
+    local results = self:LibraryResults()
     local pages = math.max(1, math.ceil(#results / LIB_ROWS))
     local choosing = self.onChooseSound ~= nil
     self.libraryPage = math.min(self.libraryPage or 0, pages - 1)
@@ -1075,9 +1111,10 @@ function UI:OpenSettings()
         self.minimapToggle = button(f, "", controlX, TOP - 33, controlW, function()
             R:SetMinimapShown(not R:MinimapShown())
         end)
-        R:OnMinimapChanged(function()
+        self.minimapRefresh = function()
             if UI.minimapToggle then UI.minimapToggle:SetText(R:MinimapShown() and "On" or "Off") end
-        end)
+        end
+        R:OnMinimapChanged(self.minimapRefresh)
         if R.DB.party then
             text(f, "Hear my party", LEFT, TOP - 72, controlX - LEFT - GAP)
             self.partyHear = button(f, "", controlX, TOP - 66, controlW, function()

@@ -16,7 +16,6 @@ T.Skins = {
 }
 T.skin = "A"
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 local LEATHER = "Legacy-Rewards-Tracker-background"
 local CHALLENGE = "Legacy-Challenge-BG"
 -- Legacy-Challenge-BG paints a header divider around rows 55-66. As in Frame
