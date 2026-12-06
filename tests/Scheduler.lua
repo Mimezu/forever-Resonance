@@ -97,8 +97,9 @@ UnitFullName = function() return 'Test', 'Realm' end
 UnitClass = function() return 'Mage', 'MAGE' end
 GetBuildInfo = function() return 'test', 1 end
 SlashCmdList = {}
-R.Initialize = function(self) self.DB = {}; self.Profile = { enabled = true } end
-R.BuildLibrary = function() end
+local keys = {}
+R.Initialize = function(self, db, key) keys[#keys + 1] = key; self.DB = {}; self.Profile = { enabled = true } end
+R.BuildLibrary = function() error('the library is built on first use, not at login') end
 R.DiscoverRanks = function() scans = scans + 1 end
 R.RefreshUI = function() end
 assert(loadfile('Interface/AddOns/Resonance/Options.lua'))('Resonance', R)
@@ -106,6 +107,9 @@ assert(loadfile('Interface/AddOns/Resonance/Core.lua'))('Resonance', R)
 local event = R.EventFrame.scripts.OnEvent
 event(nil, 'ADDON_LOADED', 'Resonance')
 assert(not R.EventFrame.scripts.OnUpdate and active() == 0)
+assert(keys[1] == 'Test-Realm' and scans == 0, 'login: no scan until PLAYER_ENTERING_WORLD')
+event(nil, 'PLAYER_ENTERING_WORLD'); advance(now)
+assert(scans == 1 and active() == 0, 'one spellbook scan at login')
 event(nil, 'SPELLS_CHANGED'); event(nil, 'SPELLS_CHANGED')
 assert(active() == 1, 'spell changes coalesce')
 advance(now); assert(scans == 2 and active() == 0)
@@ -118,4 +122,20 @@ event(nil, 'SPELLS_CHANGED'); combat = true; advance(now)
 assert(scans == 3 and active() == 0, 'combat beginning before callback defers scan')
 combat = false; event(nil, 'PLAYER_REGEN_ENABLED'); advance(now)
 assert(scans == 4 and active() == 0)
+-- A reload in combat: ranks at once (the queued scan waits for the fight's end)
+combat = true; event(nil, 'ADDON_LOADED', 'Resonance'); combat = false
+assert(scans == 5, 'in combat the login scan runs at once')
+
+-- The character key: an empty realm (UnitFullName gives "") no longer makes "Name-",
+-- except for a profile already saved under it
+GetRealmName = function() return 'Home' end
+UnitFullName = function() return 'Solo', '' end
+event(nil, 'ADDON_LOADED', 'Resonance')
+assert(keys[#keys] == 'Solo-Home', 'empty realm: the realm name: ' .. keys[#keys])
+ResonanceForeverDB = { characters = { ['Solo-'] = {} } }
+event(nil, 'ADDON_LOADED', 'Resonance')
+assert(keys[#keys] == 'Solo-', 'a profile saved as "Solo-" stays in use')
+UnitFullName = function() return 'Solo', nil end
+event(nil, 'ADDON_LOADED', 'Resonance')
+assert(keys[#keys] == 'Solo-Home', 'no realm: the realm name')
 print('PASS: no idle polling, exact audio deadlines, cancellation, expiry, coalesced scans and combat wakeup')

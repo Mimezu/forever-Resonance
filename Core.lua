@@ -17,14 +17,20 @@ local function QueueScan()
 end
 local function initialize()
     local name, realm = UnitFullName("player")
-    realm = realm or GetRealmName()
+    if not realm or realm == "" then
+        -- An empty realm used to give the key "Name-": a profile saved under it stays yours.
+        local db = ResonanceForeverDB
+        local saved = realm == "" and type(db) == "table" and type(db.characters) == "table" and db.characters[name .. "-"]
+        if not saved then realm = GetRealmName() or "" end
+    end
     local _, class = UnitClass("player")
     R:Initialize(ResonanceForeverDB, name .. "-" .. realm, class)
     ResonanceForeverDB = R.DB
     local version, build = GetBuildInfo()
     R.build = tostring(version) .. ":" .. tostring(build)
-    R:BuildLibrary()
-    R:DiscoverRanks()
+    -- (the sound library is built on first use; ranks are scanned after
+    -- PLAYER_ENTERING_WORLD, and here only in combat, where that scan waits)
+    if InCombatLockdown() then R:DiscoverRanks() end
     R:InitOptions()
     if R.InitParty then R:InitParty() end
     for _, event in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED",

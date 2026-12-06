@@ -214,4 +214,8 @@ check(tooltipCalls == 0, "unconfigured casts skip tooltip scans")
 R:DiscoverRanks()
 check(tooltipCalls == 0, "spellbook scan reads tooltips only for new ranks of configured families")
 C_TooltipInfo.GetSpellByID = realTooltip
+R:Initialize({ characters = { ["Odd-One"] = { cards = {}, sections = {} } } }, "Odd-One", "MAGE")
+check(R.Profile.sections[1] == "My actions" and R.Profile.enabled == true, "a profile with no sections gets one, and sounds on")
+R:Initialize({ characters = { ["Off-One"] = { cards = {}, sections = { "Mine" }, enabled = false } } }, "Off-One", "MAGE")
+check(R.Profile.enabled == false and R.Profile.sections[1] == "Mine", "sounds off and own sections stay")
 print("PASS: " .. checked .. " Resonance behavior checks")

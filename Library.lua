@@ -1,5 +1,9 @@
 local _, R = ...
 R.Library, R.SoundByKey = {}, {}
+-- Built on first use (the editor's sound names, the sound library, your own
+-- sounds), not at login: playback never reads it. libraryStamp counts builds.
+local built
+R.libraryStamp = 0
 
 function R.SoundKey(sound)
     return (sound.kind or "file") .. ":" .. tostring(sound.id)
@@ -20,14 +24,22 @@ function R:BuildLibrary()
         end
     end
     table.sort(self.Library, function(a, b) return a.label < b.label end)
+    built = true
+    self.libraryStamp = self.libraryStamp + 1
+end
+
+function R:EnsureLibrary()
+    if not built then self:BuildLibrary() end
 end
 
 function R:SoundLabel(key)
+    self:EnsureLibrary()
     local sound = self.SoundByKey[key]
     return sound and sound.label or key or "Choose sound"
 end
 
 function R:SoundResults(query, category, favoritesOnly, playableOnly)
+    self:EnsureLibrary()
     query = (query or ""):lower()
     local result = {}
     for _, sound in ipairs(self.Library) do
@@ -48,6 +60,7 @@ function R:AddCustomSound(kind, id, label)
     if (kind ~= "file" and kind ~= "kit") or not id or id < 1 or id > 2147483647 or id % 1 ~= 0 then
         return nil, "Enter a positive FileDataID or SoundKit ID."
     end
+    self:EnsureLibrary()
     local sound = { kind = kind, id = id, label = label ~= "" and label:sub(1, 100) or (kind .. " #" .. id),
         category = "custom", detail = "Added by you" }
     local key = self.SoundKey(sound)

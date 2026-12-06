@@ -36,6 +36,9 @@ function R:Initialize(db, characterKey, class)
     self.Profile.class = class
     self.Profile.sets = self.Profile.sets or {}
     self.Profile.sections = self.Profile.sections or { "My actions" }
+    -- (a card always has a section; nil was never "off": /res off saves false)
+    if #self.Profile.sections == 0 then self.Profile.sections[1] = "My actions" end
+    if self.Profile.enabled == nil then self.Profile.enabled = true end
     self.Profile.cards = self.Profile.cards or {}
     self:SyncActiveSet()
     self:Reindex()

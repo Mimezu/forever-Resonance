@@ -885,6 +885,7 @@ end
 
 -- The add form doubles as the edit form for a sound added by you.
 function UI:EditCustomSound(key)
+    R:EnsureLibrary()
     local sound = key and R.SoundByKey[key]
     if sound and not R:IsCustomSound(key) then sound = nil end
     local wasEditing = self.editingKey ~= nil

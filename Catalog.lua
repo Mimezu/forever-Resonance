@@ -319,6 +319,7 @@ local catalog = {
 for _, sound in ipairs(ns.BossVoiceCatalog or {}) do
     catalog[#catalog + 1] = sound
 end
+ns.BossVoiceCatalog = nil -- (copied in above)
 
 -- Expanded 12.1 class vocabulary. These are verified installed FileData assets,
 -- not bundled media. Retired buttons are explicitly labeled Legacy.
@@ -1056,7 +1057,7 @@ for _, entry in ipairs(retainedLegacy) do
     local soundKitID = SOUNDKIT and SOUNDKIT[entry.key]
     if type(soundKitID) == "number" then
         catalog[#catalog + 1] = {
-            id = soundKitID, kind = "kit", soundKey = entry.key, category = entry.category,
+            id = soundKitID, kind = "kit", category = entry.category,
             label = entry.label,
             detail = "User-retained Resonance SoundKit • " .. entry.key,
         }
@@ -1174,6 +1175,8 @@ local classNames = {
     "Death Knight", "Demon Hunter", "Evoker", "Hunter", "Mage", "Monk",
     "Paladin", "Priest", "Rogue", "Shaman", "Warlock", "Warrior", "Druid",
 }
+local classPrefixes = {}
+for i, className in ipairs(classNames) do classPrefixes[i] = className .. " — " end
 for _, sound in ipairs(catalog) do
     local override = canonicalOverrides[sound.id]
     if override then
@@ -1181,8 +1184,8 @@ for _, sound in ipairs(catalog) do
         sound.label = override.label or sound.label
         sound.detail = override.detail or sound.detail
     end
-    for _, className in ipairs(classNames) do
-        local classPrefix = className .. " — "
+    for i, className in ipairs(classNames) do
+        local classPrefix = classPrefixes[i]
         if sound.detail and sound.detail:sub(1, #className) == className
                 and sound.label:sub(1, #classPrefix) ~= classPrefix then
             local label = sound.label
